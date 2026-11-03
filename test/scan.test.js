@@ -27,6 +27,17 @@ test("TDCJ numbers are zero-padded to 8 digits", () => {
   assert.deepEqual(classifyScan(" 02345678 "), { kind: "tdcj", tdcj: "02345678" });
 });
 
+test("IBP package label gives the TDCJ number", () => {
+  assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567" });
+  assert.deepEqual(classifyScan("tex-01234567-12\n"), { kind: "tdcj", tdcj: "01234567" });
+});
+
+test("federal package labels are rejected", () => {
+  const r = classifyScan("FED-12345678-1");
+  assert.equal(r.kind, "invalid");
+  assert.match(r.reason, /TDCJ/);
+});
+
 test("junk is rejected", () => {
   assert.equal(classifyScan("").kind, "invalid");
   assert.equal(classifyScan("123456789").kind, "invalid");

@@ -2,12 +2,14 @@
 
 Chrome extension for the TDCJ Book Portal's **Add New Shipment** form
 (`bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action`).
-A volunteer scans a book's ISBN and the recipient's TDCJ number with a USB
-barcode scanner (or types them and presses Enter), in either order:
+A volunteer scans a book's ISBN and the IBP package label (or types the
+ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
 
 - **ISBN** → title and author, looked up from Open Library, with Google
   Books as a fallback. Both fields stay editable; fix odd titles before submitting.
-- **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field (SID is cleared).
+- **Package label** (`TEX-<inmate id>-<index>` Code128, printed by ibp-backend)
+  or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
+  (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
 - Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**

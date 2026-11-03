@@ -29,6 +29,16 @@ function isbn10To13(s) {
 // Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj}, or
 // {kind: "invalid", reason}.
 function classifyScan(raw) {
+  // IBP package label barcode: JURISDICTION-INMATEID-INDEX, e.g. TEX-1234567-2
+  // (ibp-backend/ibp/labels.py).
+  const pkg = String(raw).trim().toUpperCase().match(/^([A-Z]{3})-(\d{1,8})-(\d+)$/);
+  if (pkg) {
+    if (pkg[1] !== "TEX") {
+      return { kind: "invalid", reason: `${pkg[1]} package: the Book Portal is for TDCJ (TEX) only` };
+    }
+    return { kind: "tdcj", tdcj: pkg[2].padStart(8, "0") };
+  }
+
   const s = String(raw).toUpperCase().replace(/[\s-]/g, "");
   if (s === "") return { kind: "invalid", reason: "empty" };
 

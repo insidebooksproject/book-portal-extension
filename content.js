@@ -1,6 +1,7 @@
 // Adds a scan box to the Book Portal's Add New Shipment form. Scan (or type
-// and press Enter) an ISBN and a TDCJ number in either order: the ISBN fills
-// title/author, the TDCJ number fills the inmate field, and once both are in
+// and press Enter) an ISBN and an IBP package label (or bare TDCJ number) in
+// either order: the ISBN fills title/author, the label's inmate ID fills the
+// TDCJ # field, and once both are in
 // it presses the portal's own "Search Inmate". The volunteer checks the
 // inmate dialog and clicks "Submit Shipment for Inmate" themselves.
 
@@ -26,7 +27,7 @@
   const panel = document.createElement("div");
   panel.id = "ibp-scan-panel";
   panel.innerHTML = `
-    <label for="ibp-scan-input">Scan ISBN or TDCJ #</label>
+    <label for="ibp-scan-input">Scan ISBN and package label (or TDCJ #)</label>
     <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
     <button type="button" id="ibp-scan-clear">Clear</button>
     <div id="ibp-scan-status" role="status"></div>
@@ -87,7 +88,7 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    status(`Book: ${res.book.title} (${res.book.source})${haveInmate ? "" : ". Now scan the TDCJ #."}`, "ok");
+    status(`Book: ${res.book.title} (${res.book.source})${haveInmate ? "" : ". Now scan the package label."}`, "ok");
     maybeSearch();
   }
 
