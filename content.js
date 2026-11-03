@@ -1,0 +1,134 @@
+// Adds a scan box to the Book Portal's Add New Shipment form. Scan (or type
+// and press Enter) an ISBN and a TDCJ number in either order: the ISBN fills
+// title/author, the TDCJ number fills the inmate field, and once both are in
+// it presses the portal's own "Search Inmate". The volunteer checks the
+// inmate dialog and clicks "Submit Shipment for Inmate" themselves.
+
+(() => {
+  const VENDOR = "Inside Book Project";
+  const MAXLEN = 100; // portal's title/author maxlength
+
+  const $ = (id) => document.getElementById(id);
+  const titleEl = $("bookTitle");
+  const authorEl = $("bookAuthor");
+  const vendorEl = $("bookVendor");
+  const dateEl = $("dateOrdered");
+  const sidEl = $("sid");
+  const tdcjEl = $("tdcj");
+  const searchBtn = $("button_search_inmate");
+  if (!titleEl || !authorEl || !vendorEl || !tdcjEl || !searchBtn) return;
+
+  let haveBook = false;
+  let haveInmate = false;
+  let lookupSeq = 0;
+
+  // --- UI -----------------------------------------------------------------
+  const panel = document.createElement("div");
+  panel.id = "ibp-scan-panel";
+  panel.innerHTML = `
+    <label for="ibp-scan-input">Scan ISBN or TDCJ #</label>
+    <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
+    <button type="button" id="ibp-scan-clear">Clear</button>
+    <div id="ibp-scan-status" role="status"></div>
+  `;
+  const form = titleEl.closest("form");
+  form.parentNode.insertBefore(panel, form);
+
+  const input = panel.querySelector("#ibp-scan-input");
+  const statusEl = panel.querySelector("#ibp-scan-status");
+
+  function status(text, kind = "info") {
+    statusEl.textContent = text;
+    statusEl.dataset.kind = kind;
+  }
+
+  // Set a value so the page's own listeners see it.
+  function setValue(el, value) {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function setDefaults() {
+    if (!vendorEl.value) {
+      const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
+      if (opt) setValue(vendorEl, opt.value);
+    }
+    // The page blocks typing in the date field; setting .value works.
+    if (dateEl && !dateEl.value) dateEl.value = todayIso();
+  }
+
+  function maybeSearch() {
+    if (haveBook && haveInmate) {
+      setDefaults();
+      status("Check the inmate below, then click “Submit Shipment for Inmate”.", "ok");
+      searchBtn.click();
+    }
+  }
+
+  async function handleIsbn(isbn) {
+    const seq = ++lookupSeq;
+    haveBook = false;
+    setValue(titleEl, "");
+    setValue(authorEl, "");
+    status(`Looking up ISBN ${isbn}…`);
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({ type: "lookupIsbn", isbn });
+    } catch (e) {
+      res = { ok: false, error: String(e.message || e) };
+    }
+    if (seq !== lookupSeq) return; // a newer scan superseded this one
+    if (!res?.ok) {
+      status(`No book found for ISBN ${isbn} (${res?.error}). Type the title and author by hand.`, "error");
+      titleEl.focus();
+      return;
+    }
+    setValue(titleEl, res.book.title.slice(0, MAXLEN));
+    setValue(authorEl, res.book.author.slice(0, MAXLEN));
+    haveBook = true;
+    status(`Book: ${res.book.title} (${res.book.source})${haveInmate ? "" : ". Now scan the TDCJ #."}`, "ok");
+    maybeSearch();
+  }
+
+  function handleTdcj(tdcj) {
+    setValue(sidEl, ""); // the portal searches by SID if it's filled
+    setValue(tdcjEl, tdcj);
+    haveInmate = true;
+    status(`TDCJ # ${tdcj}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
+    maybeSearch();
+  }
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const raw = input.value;
+    input.value = "";
+    const scan = classifyScan(raw);
+    if (scan.kind === "isbn") handleIsbn(scan.isbn);
+    else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
+    else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
+  });
+
+  panel.querySelector("#ibp-scan-clear").addEventListener("click", () => {
+    lookupSeq++;
+    haveBook = haveInmate = false;
+    for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
+    status("");
+    input.focus();
+  });
+
+  // Hand-typed title or TDCJ # also count.
+  titleEl.addEventListener("input", () => { haveBook = titleEl.value.trim() !== ""; });
+  tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
+
+  // After a dialog closes (submit reloads the page; cancel doesn't), go back
+  // to the scan box.
+  for (const id of ["dialog_inmate_detail", "dialog_no_inmate_found"]) {
+    $(id)?.addEventListener("close", () => input.focus());
+  }
+
+  setDefaults();
+  input.focus();
+})();

@@ -1,0 +1,38 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { classifyScan, isbn10To13, todayIso } = require("../scan.js");
+
+test("ISBN-13 passes through", () => {
+  assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
+  assert.deepEqual(classifyScan("978-0-306-40615-7"), { kind: "isbn", isbn: "9780306406157" });
+});
+
+test("ISBN-10 converts to ISBN-13", () => {
+  assert.equal(isbn10To13("0306406152"), "9780306406157");
+  assert.deepEqual(classifyScan("0-8044-2957-X"), { kind: "isbn", isbn: "9780804429573" });
+  assert.deepEqual(classifyScan("080442957x"), { kind: "isbn", isbn: "9780804429573" });
+});
+
+test("bad check digits are rejected", () => {
+  assert.equal(classifyScan("9780306406158").kind, "invalid");
+  assert.equal(classifyScan("0306406153").kind, "invalid");
+});
+
+test("EAN with price add-on keeps the ISBN", () => {
+  assert.deepEqual(classifyScan("978030640615751299"), { kind: "isbn", isbn: "9780306406157" });
+});
+
+test("TDCJ numbers are zero-padded to 8 digits", () => {
+  assert.deepEqual(classifyScan("1234567"), { kind: "tdcj", tdcj: "01234567" });
+  assert.deepEqual(classifyScan(" 02345678 "), { kind: "tdcj", tdcj: "02345678" });
+});
+
+test("junk is rejected", () => {
+  assert.equal(classifyScan("").kind, "invalid");
+  assert.equal(classifyScan("123456789").kind, "invalid");
+  assert.equal(classifyScan("hello").kind, "invalid");
+});
+
+test("todayIso formats local date", () => {
+  assert.equal(todayIso(new Date(2026, 0, 5)), "2026-01-05");
+});

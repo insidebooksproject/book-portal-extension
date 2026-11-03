@@ -1,0 +1,26 @@
+#ibp-scan-panel {
+  margin: 0 0 1em;
+  padding: 0.75em 1em;
+  border: 2px solid #1f5fa8;
+  border-radius: 6px;
+  background: #eef4fb;
+  font-size: 1rem;
+}
+#ibp-scan-panel label {
+  font-weight: bold;
+  margin-right: 0.5em;
+}
+#ibp-scan-input {
+  font-size: 1.2rem;
+  width: 16em;
+  padding: 0.2em 0.4em;
+}
+#ibp-scan-clear {
+  margin-left: 0.5em;
+}
+#ibp-scan-status {
+  margin-top: 0.5em;
+  min-height: 1.2em;
+}
+#ibp-scan-status[data-kind="ok"] { color: #155724; }
+#ibp-scan-status[data-kind="error"] { color: #a12020; font-weight: bold; }

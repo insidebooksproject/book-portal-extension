@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "IBP Book Portal Scanner",
+  "version": "0.1.0",
+  "description": "Scan an ISBN and a TDCJ number to fill the TDCJ Book Portal's Add New Shipment form.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://openlibrary.org/*",
+    "https://www.googleapis.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://bookportal.tdcj.texas.gov/BookPortal/protected/*"],
+      "js": ["scan.js", "content.js"],
+      "css": ["content.css"]
+    }
+  ]
+}
