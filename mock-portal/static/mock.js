@@ -57,6 +57,7 @@ async function searchInmate(btn, event) {
     gebid("inmateTDCJ").textContent = data.inmate.tdcj;
     gebid("inmateUnit").textContent = data.inmate.unit.name;
     gebid("dialog_inmate_detail").showModal();
+    gebid("dialog_inmate_detail").focus(); // like the real page: focus lands on the dialog, not a button
   } else {
     gebid("dialog_no_inmate_found").showModal();
   }
