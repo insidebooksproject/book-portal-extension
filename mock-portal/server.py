@@ -100,6 +100,24 @@ def page(title: str, body: str) -> bytes:
 </html>""".encode()
 
 
+PRIVACY = """
+<h1>IBP Book Portal Scanner: privacy</h1>
+<p>The IBP Book Portal Scanner browser extension is used by Inside Books Project
+volunteers to fill in the TDCJ Book Portal's shipment form.</p>
+<ul>
+  <li>It runs only on the TDCJ Book Portal's shipment pages (and this demo site).</li>
+  <li>When a book's ISBN is scanned, it sends <b>only that ISBN</b> to Open Library
+      (openlibrary.org) and, if needed, Google Books (googleapis.com) to look up the
+      title and author.</li>
+  <li>Inmate numbers and names are never sent anywhere by the extension; they stay in
+      the Book Portal page, which the volunteer submits themselves.</li>
+  <li>The extension stores only its own setting (a Google Books API key) in the browser.
+      It collects no analytics and has no server of its own.</li>
+</ul>
+<p>Questions: Inside Books Project, Austin, Texas.</p>
+"""
+
+
 def dashboard() -> bytes:
     rows = "".join(
         f"<tr><td>{html.escape(s['name'])}</td><td>{html.escape(s['title'])}</td>"
@@ -210,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == BASE + "reset.action":
             SHIPMENTS.clear()
             return self.redirect(BASE + "dashboard.action")
+        if path in ("/privacy", "/privacy.html"):
+            return self.send(page("IBP Book Portal Scanner privacy", PRIVACY))
         if path.startswith("/firefox/"):
             # Signed Firefox add-on + update manifest (deploy/sign-firefox.sh).
             f = HERE / "firefox" / Path(path).name
