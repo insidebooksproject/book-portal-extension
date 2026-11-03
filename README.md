@@ -17,10 +17,35 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 
 ## Install
 
+### Chrome / Chromium
+
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
 2. Optional: extension **Details → Extension options** → paste a Google Books
    API key → **Save and test**. The key is stored only in that browser
    (`chrome.storage.local`); never commit it. It's in Bitwarden as `books-apikey`.
+
+### Firefox
+
+The same folder is also a Firefox extension (Firefox 128+; the manifest
+carries both Chrome's `service_worker` and Firefox's `background.scripts`).
+
+- **Try it:** `about:debugging#/runtime/this-firefox` → **Load Temporary
+  Add-on…** → pick `manifest.json`. Gone when Firefox restarts.
+- **Install for good:** release Firefox only installs signed add-ons. Sign it
+  as an unlisted (self-distributed, not public) add-on on addons.mozilla.org:
+  1. Create AMO API credentials at
+     <https://addons.mozilla.org/developers/addon/api/key/> (store them in Bitwarden).
+  2. `npx web-ext sign --channel unlisted --api-key <JWT issuer> --api-secret <JWT secret>`
+  3. Mozilla's automated review returns a signed `.xpi` in `web-ext-artifacts/`;
+     drag it onto a Firefox window (or `about:addons` → gear → **Install Add-on From File**).
+
+  Bump `version` in `manifest.json` before each new signing; AMO rejects
+  repeated versions.
+- If the scan box doesn't appear, open the extension's options: if site access
+  is off it shows a **Grant access** button. Firefox lets users turn host access off.
+
+`npx web-ext lint` checks the package (one expected warning: Firefox ignores
+`background.service_worker`).
 
 Without a key, Google Books requests share Google's anonymous daily quota,
 which is usually used up, so in practice only Open Library answers.

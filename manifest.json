@@ -4,7 +4,10 @@
   "version": "0.1.0",
   "description": "Scan an ISBN and a TDCJ number to fill the TDCJ Book Portal's Add New Shipment form.",
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
   },
   "host_permissions": [
     "https://openlibrary.org/*",
@@ -30,5 +33,16 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": false
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "book-portal-scanner@ibp.jstarr.me",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    }
   }
 }

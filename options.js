@@ -27,3 +27,22 @@ document.getElementById("test").addEventListener("click", async () => {
 chrome.storage.local.get("googleBooksKey").then(({ googleBooksKey }) => {
   keyEl.value = googleBooksKey || "";
 });
+
+// Firefox lets users switch off an MV3 extension's host access; offer to
+// grant it back. Chrome grants it at install, so this stays hidden there.
+const origins = [
+  ...chrome.runtime.getManifest().host_permissions,
+  ...chrome.runtime.getManifest().content_scripts.flatMap((c) => c.matches),
+];
+const permsEl = document.getElementById("perms");
+
+async function checkPerms() {
+  permsEl.hidden = await chrome.permissions.contains({ origins });
+}
+
+document.getElementById("grant").addEventListener("click", async () => {
+  await chrome.permissions.request({ origins });
+  checkPerms();
+});
+
+checkPerms();
