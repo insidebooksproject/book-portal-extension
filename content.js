@@ -62,7 +62,7 @@
   function maybeSearch() {
     if (haveBook && haveInmate) {
       setDefaults();
-      status("Check the inmate below, then click “Submit Shipment for Inmate”.", "ok");
+      status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
       searchBtn.click();
     }
   }
@@ -128,6 +128,30 @@
   // to the scan box.
   for (const id of ["dialog_inmate_detail", "dialog_no_inmate_found"]) {
     $(id)?.addEventListener("close", () => input.focus());
+  }
+
+  // The portal leaves focus on Cancel when the inmate dialog opens. Move it to
+  // Submit so the volunteer can check the name and press Enter.
+  const detail = $("dialog_inmate_detail");
+  const submitBtn = $("button_submit_shipment_to_inmate");
+  if (detail && submitBtn) {
+    new MutationObserver(() => {
+      if (detail.open) setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
+    }).observe(detail, { attributes: true, attributeFilter: ["open"] });
+
+    // A barcode scanned while the dialog is open ends in Enter, which would
+    // submit without anyone checking the inmate. Scanners type a burst of keys
+    // a few ms apart; ignore an Enter that arrives right after other keys.
+    let lastKey = 0;
+    detail.addEventListener("keydown", (e) => {
+      const now = performance.now();
+      if (e.key === "Enter" && now - lastKey < 100) {
+        e.preventDefault();
+        e.stopPropagation();
+        status("Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.", "error");
+      }
+      if (e.key.length === 1) lastKey = now;
+    }, true);
   }
 
   setDefaults();

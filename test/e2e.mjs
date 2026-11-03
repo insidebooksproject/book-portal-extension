@@ -34,7 +34,14 @@ assert.equal(f.vendor, "Inside Book Project");
 assert.equal(f.tdcj, "01234567");
 assert.equal(f.inmate, "DOE, JOHN");
 assert.match(f.date, /^\d{4}-\d\d-\d\d$/);
-await page.click("#button_submit_shipment_to_inmate");
+// Submit has focus, a scanner burst + Enter is ignored, a lone Enter submits.
+await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+await page.keyboard.type("TEX-7654321-1");
+await page.keyboard.press("Enter");
+await new Promise((r) => setTimeout(r, 300));
+assert.ok(await page.$eval("#dialog_inmate_detail", (d) => d.open), "scan burst must not submit");
+await new Promise((r) => setTimeout(r, 200));
+await page.keyboard.press("Enter");
 await page.waitForNavigation();
 assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /saved/);
 assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
