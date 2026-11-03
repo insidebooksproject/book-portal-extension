@@ -210,6 +210,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == BASE + "reset.action":
             SHIPMENTS.clear()
             return self.redirect(BASE + "dashboard.action")
+        if path.startswith("/firefox/"):
+            # Signed Firefox add-on + update manifest (deploy/sign-firefox.sh).
+            f = HERE / "firefox" / Path(path).name
+            if f.is_file() and f.suffix in (".xpi", ".json"):
+                ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
+                return self.send(f.read_bytes(), ctype)
         if path.startswith(BASE + "static/"):
             f = HERE / "static" / Path(path).name
             if f.is_file():

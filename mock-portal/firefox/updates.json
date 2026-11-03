@@ -1,0 +1,13 @@
+{
+  "addons": {
+    "book-portal-scanner@ibp.jstarr.me": {
+      "updates": [
+        {
+          "version": "0.2.1",
+          "update_link": "https://bookportal.jstarr.me/firefox/ibp-book-portal-scanner-0.2.1.xpi",
+          "update_hash": "sha256:06d486bd9efc784ae325867487ea96af27abfd9cc1c2c2162c1178a3a4a5e15a"
+        }
+      ]
+    }
+  }
+}

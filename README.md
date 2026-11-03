@@ -20,35 +20,33 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 ### Chrome / Chromium
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
-2. Optional: extension **Details → Extension options** → paste a Google Books
-   API key → **Save and test**. The key is stored only in that browser
-   (`chrome.storage.local`); never commit it. It's in Bitwarden as `books-apikey`.
+2. **Required setup:** the Google Books API key (Bitwarden `books-apikey`).
+   It is never bundled in the extension. Either set it per browser in the
+   extension's **Details → Extension options** → **Save and test**, or (on
+   IBP machines) by browser policy, which the extension reads as managed
+   storage (`googleBooksKey`, schema in `managed_schema.json`). Until a key is
+   set, the scan box shows a "Setup needed" warning and lookups use Open
+   Library only.
 
 ### Firefox
 
-The same folder is also a Firefox extension (Firefox 128+; the manifest
-carries both Chrome's `service_worker` and Firefox's `background.scripts`).
+The same folder is also a Firefox extension. Signed, self-hosted builds:
 
-- **Try it:** `about:debugging#/runtime/this-firefox` → **Load Temporary
-  Add-on…** → pick `manifest.json`. Gone when Firefox restarts.
-- **Install for good:** release Firefox only installs signed add-ons. Sign it
-  as an unlisted (self-distributed, not public) add-on on addons.mozilla.org:
-  1. Create AMO API credentials at
-     <https://addons.mozilla.org/developers/addon/api/key/> (store them in Bitwarden).
-  2. `npx web-ext sign --channel unlisted --api-key <JWT issuer> --api-secret <JWT secret>`
-  3. Mozilla's automated review returns a signed `.xpi` in `web-ext-artifacts/`;
-     drag it onto a Firefox window (or `about:addons` → gear → **Install Add-on From File**).
-
-  Bump `version` in `manifest.json` before each new signing; AMO rejects
-  repeated versions.
+- **Install:** open <https://bookportal.jstarr.me/firefox/latest.xpi> in
+  Firefox and click **Add**. It updates itself from
+  `https://bookportal.jstarr.me/firefox/updates.json` (the manifest's gecko
+  `update_url`).
+- **Release:** bump `version` in `manifest.json`, run `deploy/sign-firefox.sh`
+  (signs as an unlisted add-on on addons.mozilla.org with the API keys in
+  Bitwarden item `Mozilla`, then writes `mock-portal/firefox/`), commit, push,
+  and run `deploy/deploy.sh`.
+- **Try unsigned:** `about:debugging#/runtime/this-firefox` → **Load Temporary
+  Add-on…** → `manifest.json` (gone when Firefox restarts).
 - If the scan box doesn't appear, open the extension's options: if site access
-  is off it shows a **Grant access** button. Firefox lets users turn host access off.
+  is off it shows a **Grant access** button.
 
-`npx web-ext lint` checks the package (one expected warning: Firefox ignores
-`background.service_worker`).
-
-Without a key, Google Books requests share Google's anonymous daily quota,
-which is usually used up, so in practice only Open Library answers.
+`npx web-ext lint --self-hosted` checks the package (one expected warning:
+Firefox ignores `background.service_worker`).
 
 ### Getting a Google Books key
 
