@@ -18,7 +18,7 @@ barcode scanner (or types them and presses Enter), in either order:
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
 2. Optional: extension **Details → Extension options** → paste a Google Books
    API key → **Save and test**. The key is stored only in that browser
-   (`chrome.storage.local`); never commit it. It's kept in Bitwarden.
+   (`chrome.storage.local`); never commit it. It's in Bitwarden as `books-apikey`.
 
 Without a key, Google Books requests share Google's anonymous daily quota,
 which is usually used up, so in practice only Open Library answers.
