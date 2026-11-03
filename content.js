@@ -154,6 +154,17 @@
     }, true);
   }
 
+  // Setup check: the Google Books key is a required install step.
+  const keyWarn = document.createElement("div");
+  keyWarn.id = "ibp-scan-keywarn";
+  keyWarn.hidden = true;
+  keyWarn.textContent = "Setup needed: no Google Books API key is configured (extension options). " +
+    "Lookups fall back to Open Library only, which misses more books.";
+  panel.appendChild(keyWarn);
+  chrome.runtime.sendMessage({ type: "keyStatus" })
+    .then((r) => { keyWarn.hidden = !!r?.configured; })
+    .catch(() => {});
+
   setDefaults();
   input.focus();
 })();

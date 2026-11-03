@@ -12,8 +12,21 @@ async function openLibrary(isbn) {
   return { title, author, source: "Open Library" };
 }
 
-async function googleBooks(isbn) {
+// The Google Books key is never bundled. It comes from browser policy
+// (managed storage, set on IBP machines) or from the options page.
+async function getGoogleBooksKey() {
+  try {
+    const { googleBooksKey } = await chrome.storage.managed.get("googleBooksKey");
+    if (googleBooksKey) return { key: googleBooksKey, source: "policy" };
+  } catch (_) {
+    // no policy, or managed storage unsupported
+  }
   const { googleBooksKey } = await chrome.storage.local.get("googleBooksKey");
+  return googleBooksKey ? { key: googleBooksKey, source: "options" } : { key: "", source: "" };
+}
+
+async function googleBooks(isbn) {
+  const { key: googleBooksKey } = await getGoogleBooksKey();
   let url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`;
   if (googleBooksKey) url += `&key=${encodeURIComponent(googleBooksKey)}`;
   const res = await fetch(url);
@@ -45,6 +58,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "lookupIsbn") {
     lookupIsbn(msg.isbn).then(sendResponse);
     return true; // async response
+  }
+  if (msg?.type === "keyStatus") {
+    getGoogleBooksKey().then(({ key, source }) => sendResponse({ configured: !!key, source }));
+    return true;
   }
   if (msg?.type === "testGoogleBooks") {
     googleBooks(msg.isbn)

@@ -17,7 +17,7 @@ async function save() {
 document.getElementById("save").addEventListener("click", save);
 
 document.getElementById("test").addEventListener("click", async () => {
-  if (!(await save())) return;
+  if (!keyEl.disabled && !(await save())) return;
   status("Testing…");
   const res = await chrome.runtime.sendMessage({ type: "testGoogleBooks", isbn: "9780140449136" });
   if (res?.ok) status(`Key works: found “${res.book.title}”.`, "ok");
@@ -27,6 +27,16 @@ document.getElementById("test").addEventListener("click", async () => {
 chrome.storage.local.get("googleBooksKey").then(({ googleBooksKey }) => {
   keyEl.value = googleBooksKey || "";
 });
+
+// A key set by browser policy wins; show that instead of the editable field.
+chrome.storage.managed?.get("googleBooksKey").then(({ googleBooksKey }) => {
+  if (!googleBooksKey) return;
+  keyEl.value = "";
+  keyEl.placeholder = "Set by administrator policy";
+  keyEl.disabled = true;
+  document.getElementById("save").disabled = true;
+  status("The Google Books key is set by policy on this computer. “Save and test” tests it.", "ok");
+}).catch(() => {});
 
 // Firefox lets users switch off an MV3 extension's host access; offer to
 // grant it back. Chrome grants it at install, so this stays hidden there.

@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "googleBooksKey": {
+      "title": "Google Books API key",
+      "description": "Key for Google Books ISBN lookups. Set by policy so volunteers don't have to.",
+      "type": "string"
+    }
+  }
+}
