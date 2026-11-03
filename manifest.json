@@ -12,9 +12,23 @@
   ],
   "content_scripts": [
     {
-      "matches": ["https://bookportal.tdcj.texas.gov/BookPortal/protected/*"],
-      "js": ["scan.js", "content.js"],
-      "css": ["content.css"]
+      "matches": [
+        "https://bookportal.tdcj.texas.gov/BookPortal/protected/*"
+      ],
+      "js": [
+        "scan.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ]
     }
-  ]
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  }
 }

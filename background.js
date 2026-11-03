@@ -13,10 +13,15 @@ async function openLibrary(isbn) {
 }
 
 async function googleBooks(isbn) {
-  const url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`;
+  const { googleBooksKey } = await chrome.storage.local.get("googleBooksKey");
+  let url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`;
+  if (googleBooksKey) url += `&key=${encodeURIComponent(googleBooksKey)}`;
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Google Books HTTP ${res.status}`);
-  const info = (await res.json()).items?.[0]?.volumeInfo;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`Google Books HTTP ${res.status}: ${data.error?.message || res.statusText}`);
+  }
+  const info = data.items?.[0]?.volumeInfo;
   if (!info) return null;
   const title = [info.title, info.subtitle].filter(Boolean).join(": ");
   const author = (info.authors || []).join(", ");
@@ -40,5 +45,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "lookupIsbn") {
     lookupIsbn(msg.isbn).then(sendResponse);
     return true; // async response
+  }
+  if (msg?.type === "testGoogleBooks") {
+    googleBooks(msg.isbn)
+      .then((book) => sendResponse(book ? { ok: true, book } : { ok: false, error: "no match" }))
+      .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
   }
 });
