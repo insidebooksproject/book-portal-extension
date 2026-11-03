@@ -5,6 +5,8 @@
 # never from a copy of a working tree, so what runs is always a commit on GitHub.
 # This script refuses to deploy uncommitted or unpushed work, fast-forwards the
 # clone to that commit, then rebuilds. See "Mock portal" in README.md.
+# Forwards your SSH agent so the beelink can fetch the private repo even when
+# its own key is locked.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST=${HOST:-jstarr-beelink}
@@ -22,7 +24,7 @@ if [[ $SHA != $(git rev-parse "origin/$BRANCH") ]]; then
   exit 1
 fi
 
-ssh "$HOST" bash -s -- "$APP" "$BRANCH" "$SHA" <<'EOF'
+ssh -A "$HOST" bash -s -- "$APP" "$BRANCH" "$SHA" <<'EOF'
 set -euo pipefail
 app=$1 branch=$2 sha=$3
 git -C "$app" fetch -q origin "$branch"
