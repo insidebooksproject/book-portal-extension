@@ -90,7 +90,7 @@ def page(title: str, body: str) -> bytes:
 <link rel="stylesheet" href="{BASE}static/mock.css">
 </head>
 <body>
-<header class="mock-banner">MOCK BOOK PORTAL: for IBP demos and testing. Not TDCJ; nothing here is real or sent anywhere.</header>
+<header class="mock-banner"><span>MOCK BOOK PORTAL: for IBP demos and testing. Not TDCJ; nothing here is real or sent anywhere.</span></header>
 <main class="card">
 {body}
 </main>

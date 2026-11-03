@@ -9,7 +9,13 @@ body {
   padding: 10px;
   text-align: center;
 }
-.mock-banner { color: #000; font-weight: bold; text-shadow: 0 0 4px #ffd23f, 0 0 4px #ffd23f; }
+.mock-banner span {
+  display: inline-block;
+  background: #ffd23f;
+  color: #000;
+  font-weight: bold;
+  padding: 2px 10px;
+}
 .card {
   background: #fff;
   max-width: 900px;
