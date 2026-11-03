@@ -1,0 +1,43 @@
+// End-to-end test: runs the mock portal and drives the real extension in
+// headless Chromium. Needs network (Open Library) and a Chromium binary.
+//   npm install && npm run e2e      (CHROMIUM=/path/to/chromium to override)
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import puppeteer from "puppeteer-core";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const port = 18137;
+const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
+await new Promise((r) => setTimeout(r, 800));
+const ext = root;
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
+  enableExtensions: [ext], args: ["--no-first-run"],
+});
+const page = await browser.newPage();
+await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
+await scan("FED-12345678-1");
+assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
+await scan("TEX-1234567-2");
+await scan("9780140449136");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+const f = await page.evaluate(() => ({
+  title: bookTitle.value, author: bookAuthor.value, vendor: bookVendor.value,
+  date: dateOrdered.value, tdcj: tdcj.value, inmate: inmateName.textContent,
+  status: document.getElementById("ibp-scan-status").textContent }));
+console.log(f);
+assert.ok(f.title, "title filled");
+assert.equal(f.vendor, "Inside Book Project");
+assert.equal(f.tdcj, "01234567");
+assert.equal(f.inmate, "DOE, JOHN");
+assert.match(f.date, /^\d{4}-\d\d-\d\d$/);
+await page.click("#button_submit_shipment_to_inmate");
+await page.waitForNavigation();
+assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /saved/);
+assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
+await browser.close();
+server.kill();
+console.log("e2e ok");
