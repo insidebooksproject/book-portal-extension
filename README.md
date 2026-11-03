@@ -58,9 +58,30 @@ which is usually used up, so in practice only Open Library answers.
 4. Edit the key: **API restrictions → Restrict key → Books API**. The free
    quota is 1,000 requests/day, which is plenty here.
 
+## Mock portal
+
+`mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
+pages, for demos and testing. It has the same form structure and element IDs
+the extension relies on, but none of TDCJ's branding, made-up inmates only
+(listed on its dashboard), and in-memory shipments (max 200; **Reset demo**
+clears them; a restart wipes them). Nothing is sent anywhere.
+
+- Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
+- Hosted (public, no login): <https://bookportal.jstarr.me/BookPortal/protected/dashboard.action>,
+  a container on jstarr-beelink built from a clone of this repo at
+  `/opt/mediaserver/bookportal/app`. `deploy/deploy.sh` deploys the pushed
+  `main` (refuses unpushed work). The SWAG proxy-conf and compose service
+  live in the beelink's mediaserver repo.
+
+The extension runs on the real portal, `localhost`, and `bookportal.jstarr.me`.
+If the real portal's page changes, update the mock to match.
+
 ## Development
 
-`node --test test/scan.test.js` runs the ISBN/TDCJ parsing tests. After editing,
+`npm test` runs the ISBN/TDCJ parsing tests. `npm install && npm run e2e`
+starts the mock portal and drives the extension through a whole shipment in
+headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`, and network for
+the ISBN lookup). After editing,
 press reload on the extension's card in `chrome://extensions` and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs
