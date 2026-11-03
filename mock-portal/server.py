@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 BASE = "/BookPortal/protected/"
 
-# Fictional inmates. TDCJ and SID numbers are 8 digits like the real ones.
+# Fixed fictional inmates. TDCJ and SID numbers are 8 digits like the real ones.
 INMATES = [
     {"name": "DOE, JOHN", "tdcj": "01234567", "sid": "09876543", "unit": "Example Unit"},
     {"name": "ROE, RICHARD", "tdcj": "02345678", "sid": "08765432", "unit": "Sample Unit"},
@@ -41,12 +41,43 @@ SHIPMENTS: list[dict] = []
 MAX_SHIPMENTS = 200  # it's public-facing; keep memory bounded
 
 
+# Any other 8-digit TDCJ number gets a made-up inmate, so demos can use any
+# number. 00000000 stays "not found" to show that dialog.
+NOT_FOUND = "00000000"
+FIRST = ["ALEX", "JORDAN", "TAYLOR", "MORGAN", "CASEY", "RILEY", "JAMIE", "AVERY", "DREW", "SAM"]
+LAST = ["GARCIA", "JOHNSON", "LEE", "MARTINEZ", "NGUYEN", "PATEL", "ROBINSON", "WALKER", "YOUNG", "BROWN"]
+UNITS = ["Example Unit", "Sample Unit", "Demo Unit", "Placeholder Unit", "Test Unit"]
+GENERATED: dict[str, dict] = {}  # by SID, so submit can find them again
+MAX_GENERATED = 1000
+
+
+def made_up_inmate(tdcj: str) -> dict:
+    n = int(tdcj)
+    inmate = {
+        "name": f"{LAST[n % 10]}, {FIRST[(n // 10) % 10]}",
+        "tdcj": tdcj,
+        "sid": f"{(n * 7919 + 1234567) % 100_000_000:08d}",  # fake, stable per TDCJ #
+        "unit": UNITS[(n // 100) % len(UNITS)],
+    }
+    if len(GENERATED) >= MAX_GENERATED:
+        GENERATED.pop(next(iter(GENERATED)))
+    GENERATED[inmate["sid"]] = inmate
+    return inmate
+
+
 def find_inmate(search_type: str, value: str):
     value = value.strip()
-    if not value.isdigit():
+    if not value.isdigit() or len(value) > 8:
         return None
     value = value.zfill(8)
-    return next((i for i in INMATES if i.get(search_type) == value), None)
+    known = next((i for i in INMATES if i.get(search_type) == value), None)
+    if known:
+        return known
+    if search_type == "sid":
+        return GENERATED.get(value)
+    if search_type == "tdcj" and value != NOT_FOUND:
+        return made_up_inmate(value)
+    return None
 
 
 def page(title: str, body: str) -> bytes:
@@ -86,7 +117,8 @@ def dashboard() -> bytes:
   <thead><tr><th>Recipient</th><th>Book</th><th>Status</th><th>Date Ordered</th></tr></thead>
   <tbody>{rows}</tbody>
 </table>
-<p class="hint">Test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATES)}</p>
+<p class="hint">Any TDCJ # (up to 8 digits) finds a made-up inmate; {NOT_FOUND} shows "not found".
+Fixed test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATES)}</p>
 """)
 
 

@@ -63,7 +63,8 @@ which is usually used up, so in practice only Open Library answers.
 `mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
 pages, for demos and testing. It has the same form structure and element IDs
 the extension relies on, but none of TDCJ's branding, made-up inmates only
-(listed on its dashboard), and in-memory shipments (max 200; **Reset demo**
+(any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
+the "not found" dialog), and in-memory shipments (max 200; **Reset demo**
 clears them; a restart wipes them). Nothing is sent anywhere.
 
 - Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
