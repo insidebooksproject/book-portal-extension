@@ -19,6 +19,15 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 
 ### Chrome / Chromium
 
+**Chrome Web Store (unlisted):** submitted for review 2026-11-03 as version
+0.2.1; the link goes here once it's approved. To release: bump `version`,
+run `deploy/build-chrome.sh`, and upload the zip from `web-ext-artifacts/` in
+the developer dashboard (Chrome blocks extensions from automating it). The
+reviewer test instructions point at the mock portal. Store icon: the 96px
+artwork on a 128px transparent canvas.
+
+**Unpacked, for development:**
+
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
 2. **Required setup:** the Google Books API key (Bitwarden `books-apikey`).
    It is never bundled in the extension. Either set it per browser in the
