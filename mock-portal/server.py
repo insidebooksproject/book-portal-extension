@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Mock of the TDCJ Book Portal's shipment pages, for demos and testing.
+
+It copies the real portal's form structure and element IDs (what the
+extension depends on) but not its branding, and does nothing real: inmates
+are made up, shipments live in memory and vanish on exit.
+
+    python3 mock-portal/server.py [--port 8137]
+    open http://localhost:8137/BookPortal/protected/dashboard.action
+"""
+
+import argparse
+import html
+import json
+import urllib.parse
+from datetime import date
+from email.parser import BytesParser
+from email.policy import default as email_policy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).parent
+BASE = "/BookPortal/protected/"
+
+# Fictional inmates. TDCJ and SID numbers are 8 digits like the real ones.
+INMATES = [
+    {"name": "DOE, JOHN", "tdcj": "01234567", "sid": "09876543", "unit": "Example Unit"},
+    {"name": "ROE, RICHARD", "tdcj": "02345678", "sid": "08765432", "unit": "Sample Unit"},
+    {"name": "SMITH, JANE", "tdcj": "00123456", "sid": "07654321", "unit": "Demo Unit"},
+]
+
+VENDORS = [
+    "A New Life Bible School",
+    "ABE Books Processing Acct",
+    "Inside Book Project",
+    "Prison Library Book Project",
+    "The Living Water Project",
+]
+
+SHIPMENTS: list[dict] = []
+MAX_SHIPMENTS = 200  # it's public-facing; keep memory bounded
+
+
+def find_inmate(search_type: str, value: str):
+    value = value.strip()
+    if not value.isdigit():
+        return None
+    value = value.zfill(8)
+    return next((i for i in INMATES if i.get(search_type) == value), None)
+
+
+def page(title: str, body: str) -> bytes:
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)}</title>
+<link rel="stylesheet" href="{BASE}static/mock.css">
+</head>
+<body>
+<header class="mock-banner">MOCK BOOK PORTAL: for IBP demos and testing. Not TDCJ; nothing here is real or sent anywhere.</header>
+<main class="card">
+{body}
+</main>
+<footer>Mock data only. Restarting the server clears all shipments.</footer>
+<script src="{BASE}static/mock.js"></script>
+</body>
+</html>""".encode()
+
+
+def dashboard() -> bytes:
+    rows = "".join(
+        f"<tr><td>{html.escape(s['name'])}</td><td>{html.escape(s['title'])}</td>"
+        f"<td>PENDING</td><td>{html.escape(s['dateOrdered'])}</td></tr>"
+        for s in reversed(SHIPMENTS)
+    ) or '<tr><td colspan="4" class="empty">No shipments yet.</td></tr>'
+    return page("BookPortal Shipment Dashboard", f"""
+<h1>Your Book Portal Dashboard</h1>
+<div class="toolbar">
+  <a class="btn" href="startShipmentEntry.action">Add New Shipment</a>
+  <a class="btn" href="reset.action">Reset demo</a>
+</div>
+<h2>Your Shipment History:</h2>
+<table>
+  <thead><tr><th>Recipient</th><th>Book</th><th>Status</th><th>Date Ordered</th></tr></thead>
+  <tbody>{rows}</tbody>
+</table>
+<p class="hint">Test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATES)}</p>
+""")
+
+
+def entry(confirmation: str = "") -> bytes:
+    options = '<option value="">-- Select Vendor--</option>' + "".join(
+        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in VENDORS
+    ) + '<option value="--OTHER--">--OTHER--</option>'
+    confirm = (
+        f'<div id="div_shipment_confirmation_message" class="confirm">{html.escape(confirmation)}</div>'
+        if confirmation else ""
+    )
+    return page("BookPortal Shipment Entry", f"""
+<h1>Add New Shipment</h1>
+<div class="toolbar"><a class="btn" href="dashboard.action">Dashboard</a></div>
+{confirm}
+<form id="saveShipmentEntry" name="saveShipmentEntry" action="saveShipmentEntry" method="post">
+  <fieldset>
+    <legend>Book</legend>
+    <label for="bookTitle">Title:</label>
+    <input type="text" id="bookTitle" name="shipment.book.title" maxlength="100">
+    <label for="bookAuthor">Author:</label>
+    <input type="text" id="bookAuthor" name="shipment.book.author" maxlength="100">
+    <label for="bookVendor">Vendor:</label>
+    <select id="bookVendor" name="shipment.book.vendor">{options}</select>
+    <input type="text" id="otherVendorInput" style="display:none" placeholder="Vendor name">
+    <label for="dateOrdered">Date Ordered:</label>
+    <input type="date" id="dateOrdered" name="shipment.dateOrdered">
+  </fieldset>
+  <fieldset>
+    <legend>Inmate (enter SID # or TDCJ #)</legend>
+    <label for="sid">SID #:</label>
+    <input type="text" id="sid" name="inmate.sid" maxlength="8">
+    <label for="tdcj">TDCJ #:</label>
+    <input type="text" id="tdcj" name="inmate.tdcj" maxlength="8">
+  </fieldset>
+  <button type="submit" id="button_search_inmate" class="btn" onclick="searchInmate(this, event)">Search Inmate</button>
+  <a href="dashboard.action">Cancel</a>
+</form>
+
+<dialog id="dialog_no_inmate_found">
+  <p>No inmate was found matching that SID # / TDCJ #.</p>
+  <button type="submit" id="button_close_no_inmate_match" class="btn">Close</button>
+</dialog>
+
+<dialog id="dialog_inmate_detail">
+  <h3>Confirm Inmate</h3>
+  <dl>
+    <dt>Name</dt><dd id="inmateName"></dd>
+    <dt>SID #</dt><dd id="inmateSID"></dd>
+    <dt>TDCJ #</dt><dd id="inmateTDCJ"></dd>
+    <dt>Unit</dt><dd id="inmateUnit"></dd>
+  </dl>
+  <button type="submit" id="cancel_inmate_detail" class="btn secondary" onclick="closeInmateDetail(this, event)">Cancel</button>
+  <button type="submit" id="button_submit_shipment_to_inmate" class="btn" onclick="submitShipmentEntry(this, event)">Submit Shipment for Inmate</button>
+</dialog>
+
+<form id="form_submit_shipment_entry" action="{BASE}submitShipmentEntry.action" method="post">
+  <input type="hidden" id="hidden_title" name="title">
+  <input type="hidden" id="hidden_author" name="author">
+  <input type="hidden" id="hidden_vendor" name="vendor">
+  <input type="hidden" id="hidden_sid" name="sid">
+  <input type="hidden" id="hidden_dateOrdered" name="dateOrdered">
+</form>
+""")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, body: bytes, ctype="text/html; charset=utf-8", status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def redirect(self, to: str):
+        self.send_response(303)
+        self.send_header("Location", to)
+        self.end_headers()
+
+    def do_GET(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path in ("/", "/BookPortal/", BASE):
+            return self.redirect(BASE + "dashboard.action")
+        if path == BASE + "dashboard.action":
+            return self.send(dashboard())
+        if path == BASE + "startShipmentEntry.action":
+            return self.send(entry())
+        if path == BASE + "reset.action":
+            SHIPMENTS.clear()
+            return self.redirect(BASE + "dashboard.action")
+        if path.startswith(BASE + "static/"):
+            f = HERE / "static" / Path(path).name
+            if f.is_file():
+                ctype = "text/css" if f.suffix == ".css" else "text/javascript"
+                return self.send(f.read_bytes(), ctype + "; charset=utf-8")
+        self.send(b"Not found", "text/plain", 404)
+
+    def form(self) -> dict[str, str]:
+        length = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
+        raw = self.rfile.read(length)
+        ctype = self.headers.get("Content-Type", "")
+        if ctype.startswith("multipart/form-data"):
+            msg = BytesParser(policy=email_policy).parsebytes(
+                f"Content-Type: {ctype}\r\n\r\n".encode() + raw
+            )
+            return {
+                str(p.get_param("name", header="content-disposition")): str(p.get_content()).strip()
+                for p in msg.iter_parts()
+            }
+        return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
+
+    def do_POST(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path == BASE + "searchInmate":
+            f = self.form()
+            inmate = find_inmate(f.get("searchType", ""), f.get("searchValue", ""))
+            data = {"inmate": None if inmate is None else {
+                "name": {"fullName": inmate["name"]},
+                "sid": inmate["sid"],
+                "tdcj": inmate["tdcj"],
+                "unit": {"name": inmate["unit"]},
+            }}
+            return self.send(json.dumps(data).encode(), "application/json")
+        if path == BASE + "submitShipmentEntry.action":
+            f = self.form()
+            inmate = find_inmate("sid", f.get("sid", ""))
+            if not inmate or not f.get("title"):
+                return self.send(entry("Shipment NOT saved: missing title or inmate."))
+            SHIPMENTS.append({
+                "name": inmate["name"],
+                "title": f["title"],
+                "author": f.get("author", ""),
+                "vendor": f.get("vendor", ""),
+                "dateOrdered": f.get("dateOrdered") or date.today().isoformat(),
+            })
+            del SHIPMENTS[:-MAX_SHIPMENTS]
+            print(f"mock shipment: {SHIPMENTS[-1]}", flush=True)
+            return self.send(entry(f"Shipment of “{f['title']}” for {inmate['name']} saved (mock)."))
+        self.send(b"Not found", "text/plain", 404)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=8137)
+    ap.add_argument("--host", default="127.0.0.1", help="bind address (0.0.0.0 in Docker)")
+    args = ap.parse_args()
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    print(f"Mock Book Portal: http://localhost:{args.port}{BASE}dashboard.action")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

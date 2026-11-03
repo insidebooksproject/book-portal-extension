@@ -16,7 +16,9 @@
   "content_scripts": [
     {
       "matches": [
-        "https://bookportal.tdcj.texas.gov/BookPortal/protected/*"
+        "https://bookportal.tdcj.texas.gov/BookPortal/protected/*",
+        "http://localhost/BookPortal/protected/*",
+        "https://bookportal.jstarr.me/BookPortal/protected/*"
       ],
       "js": [
         "scan.js",

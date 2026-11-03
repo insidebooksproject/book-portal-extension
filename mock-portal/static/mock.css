@@ -1,0 +1,47 @@
+body {
+  margin: 0;
+  font: 15px/1.4 system-ui, sans-serif;
+  background: #f0f0f0;
+  color: #222;
+}
+.mock-banner {
+  background: repeating-linear-gradient(45deg, #ffd23f, #ffd23f 14px, #222 14px, #222 28px);
+  padding: 10px;
+  text-align: center;
+}
+.mock-banner { color: #000; font-weight: bold; text-shadow: 0 0 4px #ffd23f, 0 0 4px #ffd23f; }
+.card {
+  background: #fff;
+  max-width: 900px;
+  margin: 24px auto;
+  padding: 16px 24px 24px;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+}
+footer { text-align: center; color: #666; font-size: 13px; margin-bottom: 24px; }
+h1 { margin-top: 8px; }
+.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.btn {
+  display: inline-block;
+  background: #555;
+  color: #fff;
+  border: 0;
+  border-radius: 4px;
+  padding: 6px 12px;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn.secondary { background: #999; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
+th { background: #eee; }
+td.empty { color: #777; text-align: center; }
+.hint { color: #555; font-size: 13px; }
+fieldset { margin: 0 0 12px; border: 1px solid #ccc; border-radius: 4px; }
+fieldset label { display: block; margin-top: 8px; font-weight: bold; }
+fieldset input, fieldset select { width: 100%; max-width: 420px; padding: 4px; font: inherit; box-sizing: border-box; }
+.confirm { background: #e3f4e6; border: 1px solid #8bc79a; padding: 8px 12px; margin-bottom: 12px; border-radius: 4px; }
+dialog { border: 1px solid #999; border-radius: 6px; min-width: 320px; }
+dialog dt { font-weight: bold; }
+dialog dd { margin: 0 0 6px; }

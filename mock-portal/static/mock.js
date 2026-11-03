@@ -1,0 +1,80 @@
+// Mock of the portal's shipment-entry behavior: Search Inmate POSTs to
+// searchInmate and shows a confirm dialog; Submit copies the fields into the
+// hidden form and posts it. Same element IDs as the real page.
+
+const gebid = (id) => document.getElementById(id);
+
+window.addEventListener("load", () => {
+  gebid("button_close_no_inmate_match")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    gebid("dialog_no_inmate_found").close();
+  });
+
+  // Like the real page: no typing in the date field, only the picker.
+  const dateOrdered = gebid("dateOrdered");
+  if (dateOrdered) {
+    dateOrdered.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") e.preventDefault();
+    });
+    dateOrdered.addEventListener("click", function () {
+      try { this.showPicker(); } catch (_) {}
+    });
+  }
+
+  const vendor = gebid("bookVendor");
+  const other = gebid("otherVendorInput");
+  vendor?.addEventListener("change", function () {
+    if (this.value === "--OTHER--") {
+      other.style.display = "block";
+      other.focus();
+    }
+  });
+  other?.addEventListener("blur", function () {
+    if (this.value.trim() === "") {
+      this.style.display = "none";
+      vendor.value = "";
+    }
+  });
+});
+
+async function searchInmate(btn, event) {
+  event.preventDefault();
+  const msg = gebid("div_shipment_confirmation_message");
+  if (msg) msg.style.display = "none";
+
+  const sid = gebid("sid").value.trim();
+  const tdcj = gebid("tdcj").value.trim();
+  if (!sid && !tdcj) return;
+
+  const body = new FormData();
+  body.set("searchType", sid ? "sid" : "tdcj");
+  body.set("searchValue", sid || tdcj);
+  const data = await fetch("searchInmate", { method: "POST", body }).then((r) => r.json());
+
+  if (data.inmate) {
+    gebid("inmateName").textContent = data.inmate.name.fullName;
+    gebid("inmateSID").textContent = data.inmate.sid;
+    gebid("inmateTDCJ").textContent = data.inmate.tdcj;
+    gebid("inmateUnit").textContent = data.inmate.unit.name;
+    gebid("dialog_inmate_detail").showModal();
+  } else {
+    gebid("dialog_no_inmate_found").showModal();
+  }
+}
+
+function closeInmateDetail(btn, event) {
+  event.preventDefault();
+  gebid("dialog_inmate_detail").close();
+}
+
+function submitShipmentEntry(btn, event) {
+  event.preventDefault();
+  let vendor = gebid("bookVendor").value;
+  if (vendor === "--OTHER--") vendor = gebid("otherVendorInput").value;
+  gebid("hidden_title").value = gebid("bookTitle").value;
+  gebid("hidden_author").value = gebid("bookAuthor").value;
+  gebid("hidden_vendor").value = vendor;
+  gebid("hidden_sid").value = gebid("inmateSID").textContent;
+  gebid("hidden_dateOrdered").value = gebid("dateOrdered").value;
+  gebid("form_submit_shipment_entry").submit();
+}
