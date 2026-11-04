@@ -32,7 +32,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src" "$tmp/out"
 deploy/stage.sh "$tmp/src"
-npx -y web-ext@8 sign --channel unlisted --source-dir "$tmp/src" --artifacts-dir "$tmp/out"
+# --no-config-discovery: the repo's web-ext-config.mjs ignores keys.json, which
+# is exactly what this staged copy must include.
+npx -y web-ext@8 sign --no-config-discovery --channel unlisted --source-dir "$tmp/src" --artifacts-dir "$tmp/out"
 cp "$tmp"/out/*.xpi "$OUT/$XPI"
 cp "$OUT/$XPI" "$OUT/latest.xpi"
 
