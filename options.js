@@ -1,42 +1,51 @@
-const keyEl = document.getElementById("key");
-const statusEl = document.getElementById("status");
+// One section per API key. A key set by browser policy (managed storage)
+// wins over the one saved here, and its field is locked.
 
-function status(text, kind = "info") {
-  statusEl.textContent = text;
-  statusEl.dataset.kind = kind;
+const TEST_ISBN = "9780140449136";
+
+for (const section of document.querySelectorAll("section[data-key]")) {
+  const name = section.dataset.key;
+  const provider = section.dataset.provider;
+  const keyEl = section.querySelector("input");
+  const saveBtn = section.querySelector(".save");
+  const statusEl = section.querySelector(".status");
+
+  const status = (text, kind = "info") => {
+    statusEl.textContent = text;
+    statusEl.dataset.kind = kind;
+  };
+
+  async function save() {
+    const value = keyEl.value.trim();
+    if (value) await chrome.storage.local.set({ [name]: value });
+    else await chrome.storage.local.remove(name);
+    status(value ? "Saved." : "Key removed.", "ok");
+    return value;
+  }
+
+  saveBtn.addEventListener("click", save);
+
+  section.querySelector(".test").addEventListener("click", async () => {
+    if (!keyEl.disabled && !(await save())) return;
+    status("Testing…");
+    const res = await chrome.runtime.sendMessage({ type: "testProvider", provider, isbn: TEST_ISBN });
+    if (res?.ok) status(`Key works: found “${res.book.title}”.`, "ok");
+    else status(`Key test failed: ${res?.error}`, "error");
+  });
+
+  chrome.storage.local.get(name).then((v) => {
+    keyEl.value = v[name] || "";
+  });
+
+  chrome.storage.managed?.get(name).then((v) => {
+    if (!v[name]) return;
+    keyEl.value = "";
+    keyEl.placeholder = "Set by administrator policy";
+    keyEl.disabled = true;
+    saveBtn.disabled = true;
+    status("Set by policy on this computer. “Save and test” tests it.", "ok");
+  }).catch(() => {});
 }
-
-async function save() {
-  const googleBooksKey = keyEl.value.trim();
-  if (googleBooksKey) await chrome.storage.local.set({ googleBooksKey });
-  else await chrome.storage.local.remove("googleBooksKey");
-  status(googleBooksKey ? "Saved." : "Key removed.", "ok");
-  return googleBooksKey;
-}
-
-document.getElementById("save").addEventListener("click", save);
-
-document.getElementById("test").addEventListener("click", async () => {
-  if (!keyEl.disabled && !(await save())) return;
-  status("Testing…");
-  const res = await chrome.runtime.sendMessage({ type: "testGoogleBooks", isbn: "9780140449136" });
-  if (res?.ok) status(`Key works: found “${res.book.title}”.`, "ok");
-  else status(`Key test failed: ${res?.error}`, "error");
-});
-
-chrome.storage.local.get("googleBooksKey").then(({ googleBooksKey }) => {
-  keyEl.value = googleBooksKey || "";
-});
-
-// A key set by browser policy wins; show that instead of the editable field.
-chrome.storage.managed?.get("googleBooksKey").then(({ googleBooksKey }) => {
-  if (!googleBooksKey) return;
-  keyEl.value = "";
-  keyEl.placeholder = "Set by administrator policy";
-  keyEl.disabled = true;
-  document.getElementById("save").disabled = true;
-  status("The Google Books key is set by policy on this computer. “Save and test” tests it.", "ok");
-}).catch(() => {});
 
 // Firefox lets users switch off an MV3 extension's host access; offer to
 // grant it back. Chrome grants it at install, so this stays hidden there.

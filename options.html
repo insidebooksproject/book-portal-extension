@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <title>IBP Book Portal Scanner options</title>
   <style>
-    body { font: 14px system-ui, sans-serif; margin: 1em; min-width: 26em; }
+    body { font: 14px system-ui, sans-serif; margin: 1em; min-width: 28em; }
     input { width: 100%; box-sizing: border-box; padding: 0.3em; font-family: monospace; }
-    .row { margin-top: 0.6em; }
-    #status[data-kind="ok"] { color: #155724; }
-    #status[data-kind="error"] { color: #a12020; }
+    section { margin-bottom: 1.2em; }
+    .row { margin-top: 0.5em; }
+    .note { color: #555; font-size: 12px; }
+    .status[data-kind="ok"] { color: #155724; }
+    .status[data-kind="error"] { color: #a12020; }
   </style>
 </head>
 <body>
@@ -18,13 +20,23 @@
     <div class="row"><button id="grant">Grant access</button></div>
     <hr>
   </div>
-  <label for="key"><b>Google Books API key</b> (required setup; used when Open Library has no match)</label>
-  <div class="row"><input id="key" type="password" autocomplete="off" spellcheck="false"></div>
-  <div class="row">
-    <button id="save">Save</button>
-    <button id="test">Save and test</button>
-  </div>
-  <div class="row" id="status" role="status"></div>
+
+  <p class="note">Lookups try ISBNdb (if a key is set), then Open Library, then Google Books.</p>
+
+  <section data-key="googleBooksKey" data-provider="googleBooks">
+    <label><b>Google Books API key</b> (required setup)</label>
+    <div class="row"><input type="password" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><button class="save">Save</button> <button class="test">Save and test</button></div>
+    <div class="row status" role="status"></div>
+  </section>
+
+  <section data-key="isbndbKey" data-provider="isbndb">
+    <label><b>ISBNdb API key</b> (optional)</label>
+    <div class="row"><input type="password" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><button class="save">Save</button> <button class="test">Save and test</button></div>
+    <div class="row status" role="status"></div>
+  </section>
+
   <script src="options.js"></script>
 </body>
 </html>

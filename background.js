@@ -1,5 +1,45 @@
 // Looks up title/author for an ISBN. Runs in the service worker because
 // content scripts can't make cross-origin requests.
+//
+// Order: ISBNdb (only if a key is set), Open Library, Google Books. API keys
+// are never bundled: they come from browser policy (managed storage, set on
+// IBP machines) or from the options page.
+
+const KEYS = ["googleBooksKey", "isbndbKey"];
+
+async function getKey(name) {
+  try {
+    const managed = await chrome.storage.managed.get(name);
+    if (managed[name]) return { key: managed[name], source: "policy" };
+  } catch (_) {
+    // no policy, or managed storage unsupported
+  }
+  const local = await chrome.storage.local.get(name);
+  return local[name] ? { key: local[name], source: "options" } : { key: "", source: "" };
+}
+
+// "Haig, Matt" -> "Matt Haig"; leaves anything else alone.
+function personName(s) {
+  const parts = String(s).split(",").map((p) => p.trim());
+  return parts.length === 2 && parts[0] && parts[1] ? `${parts[1]} ${parts[0]}` : String(s).trim();
+}
+
+async function isbndb(isbn) {
+  const { key } = await getKey("isbndbKey");
+  if (!key) return null; // optional provider
+  const res = await fetch(`https://api2.isbndb.com/book/${isbn}`, {
+    headers: { Authorization: key },
+  });
+  if (res.status === 404) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(`ISBNdb HTTP ${res.status}: ${data.message || data.errorMessage || res.statusText}`);
+  }
+  const book = data.book;
+  if (!book?.title) return null;
+  const author = (book.authors || []).map(personName).join(", ");
+  return { title: book.title, author, source: "ISBNdb" };
+}
 
 async function openLibrary(isbn) {
   const url = `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`;
@@ -12,23 +52,10 @@ async function openLibrary(isbn) {
   return { title, author, source: "Open Library" };
 }
 
-// The Google Books key is never bundled. It comes from browser policy
-// (managed storage, set on IBP machines) or from the options page.
-async function getGoogleBooksKey() {
-  try {
-    const { googleBooksKey } = await chrome.storage.managed.get("googleBooksKey");
-    if (googleBooksKey) return { key: googleBooksKey, source: "policy" };
-  } catch (_) {
-    // no policy, or managed storage unsupported
-  }
-  const { googleBooksKey } = await chrome.storage.local.get("googleBooksKey");
-  return googleBooksKey ? { key: googleBooksKey, source: "options" } : { key: "", source: "" };
-}
-
 async function googleBooks(isbn) {
-  const { key: googleBooksKey } = await getGoogleBooksKey();
+  const { key } = await getKey("googleBooksKey");
   let url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`;
-  if (googleBooksKey) url += `&key=${encodeURIComponent(googleBooksKey)}`;
+  if (key) url += `&key=${encodeURIComponent(key)}`;
   const res = await fetch(url);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -41,9 +68,11 @@ async function googleBooks(isbn) {
   return { title, author, source: "Google Books" };
 }
 
+const PROVIDERS = { isbndb, openLibrary, googleBooks };
+
 async function lookupIsbn(isbn) {
   const errors = [];
-  for (const provider of [openLibrary, googleBooks]) {
+  for (const provider of [isbndb, openLibrary, googleBooks]) {
     try {
       const book = await provider(isbn);
       if (book && book.title) return { ok: true, book };
@@ -60,12 +89,17 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // async response
   }
   if (msg?.type === "keyStatus") {
-    getGoogleBooksKey().then(({ key, source }) => sendResponse({ configured: !!key, source }));
+    // The Google Books key is the required setup step; ISBNdb is optional.
+    Promise.all(KEYS.map(getKey)).then(([google, isbndbKey]) =>
+      sendResponse({ configured: !!google.key, google: google.source, isbndb: isbndbKey.source }),
+    );
     return true;
   }
-  if (msg?.type === "testGoogleBooks") {
-    googleBooks(msg.isbn)
-      .then((book) => sendResponse(book ? { ok: true, book } : { ok: false, error: "no match" }))
+  if (msg?.type === "testProvider") {
+    const provider = PROVIDERS[msg.provider];
+    if (!provider) return false;
+    provider(msg.isbn)
+      .then((book) => sendResponse(book ? { ok: true, book } : { ok: false, error: "no match (or no key set)" }))
       .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
   }

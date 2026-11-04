@@ -108,10 +108,10 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
   <li>It runs only on the TDCJ Book Portal's shipment pages (and this demo site).</li>
   <li>When a book's ISBN is scanned, it sends <b>only that ISBN</b> to Open Library
       (openlibrary.org) and, if needed, Google Books (googleapis.com) to look up the
-      title and author.</li>
+      title and author. If configured, ISBNdb (isbndb.com) is asked too.</li>
   <li>Inmate numbers and names are never sent anywhere by the extension; they stay in
       the Book Portal page, which the volunteer submits themselves.</li>
-  <li>The extension stores only its own setting (a Google Books API key) in the browser.
+  <li>The extension stores only its own settings (Google Books and ISBNdb API keys) in the browser.
       It collects no analytics and has no server of its own.</li>
 </ul>
 <p>Questions: Inside Books Project, Austin, Texas.</p>

@@ -11,7 +11,8 @@
   },
   "host_permissions": [
     "https://openlibrary.org/*",
-    "https://www.googleapis.com/*"
+    "https://www.googleapis.com/*",
+    "https://api2.isbndb.com/*"
   ],
   "content_scripts": [
     {

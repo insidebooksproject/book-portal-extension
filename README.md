@@ -5,8 +5,8 @@ Chrome extension for the TDCJ Book Portal's **Add New Shipment** form
 A volunteer scans a book's ISBN and the IBP package label (or types the
 ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
 
-- **ISBN** → title and author, looked up from Open Library, with Google
-  Books as a fallback. Both fields stay editable; fix odd titles before submitting.
+- **ISBN** → title and author, looked up from ISBNdb (only if a key is set),
+  then Open Library, then Google Books. Both fields stay editable; fix odd titles before submitting.
 - **Package label** (`TEX-<inmate id>-<index>` Code128, printed by ibp-backend)
   or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
   (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
@@ -33,7 +33,8 @@ artwork on a 128px transparent canvas.
    It is never bundled in the extension. Either set it per browser in the
    extension's **Details → Extension options** → **Save and test**, or (on
    IBP machines) by browser policy, which the extension reads as managed
-   storage (`googleBooksKey`, schema in `managed_schema.json`). Until a key is
+   storage (`googleBooksKey`, schema in `managed_schema.json`). An ISBNdb key
+   (`isbndbKey`, optional, same two ways) makes ISBNdb the first lookup. Until a key is
    set, the scan box shows a "Setup needed" warning and lookups use Open
    Library only.
 
