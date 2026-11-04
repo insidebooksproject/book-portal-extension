@@ -2,10 +2,24 @@
 // content scripts can't make cross-origin requests.
 //
 // Order: ISBNdb (only if a key is set), Open Library, Google Books. API keys
-// are never bundled: they come from browser policy (managed storage, set on
-// IBP machines) or from the options page.
+// come from, in order: browser policy (managed storage), the options page, or
+// keys.json, which the release builds generate from Bitwarden (never in git;
+// deploy/write-keys.sh writes one for an unpacked dev install).
 
 const KEYS = ["googleBooksKey", "isbndbKey"];
+
+let bakedKeys;
+async function baked() {
+  if (bakedKeys === undefined) {
+    try {
+      const res = await fetch(chrome.runtime.getURL("keys.json"));
+      bakedKeys = res.ok ? await res.json() : {};
+    } catch (_) {
+      bakedKeys = {};
+    }
+  }
+  return bakedKeys;
+}
 
 async function getKey(name) {
   try {
@@ -15,7 +29,9 @@ async function getKey(name) {
     // no policy, or managed storage unsupported
   }
   const local = await chrome.storage.local.get(name);
-  return local[name] ? { key: local[name], source: "options" } : { key: "", source: "" };
+  if (local[name]) return { key: local[name], source: "options" };
+  const built = (await baked())[name];
+  return built ? { key: built, source: "built-in" } : { key: "", source: "" };
 }
 
 // "Haig, Matt" -> "Matt Haig"; leaves anything else alone.
@@ -93,6 +109,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     Promise.all(KEYS.map(getKey)).then(([google, isbndbKey]) =>
       sendResponse({ configured: !!google.key, google: google.source, isbndb: isbndbKey.source }),
     );
+    return true;
+  }
+  if (msg?.type === "keySource") {
+    getKey(msg.name).then(({ source }) => sendResponse({ source }));
     return true;
   }
   if (msg?.type === "testProvider") {

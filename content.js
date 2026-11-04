@@ -158,8 +158,8 @@
   const keyWarn = document.createElement("div");
   keyWarn.id = "ibp-scan-keywarn";
   keyWarn.hidden = true;
-  keyWarn.textContent = "Setup needed: no Google Books API key is configured (extension options). " +
-    "Lookups fall back to Open Library only, which misses more books.";
+  keyWarn.textContent = "No Google Books API key is configured (built-in keys are only in released " +
+    "versions; set one in the extension options). Lookups may miss more books.";
   panel.appendChild(keyWarn);
   chrome.runtime.sendMessage({ type: "keyStatus" })
     .then((r) => { keyWarn.hidden = !!r?.configured; })

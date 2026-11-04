@@ -12,6 +12,7 @@ are made up, shipments live in memory and vanish on exit.
 import argparse
 import html
 import json
+import os
 import urllib.parse
 from datetime import date
 from email.parser import BytesParser
@@ -20,6 +21,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
+# Signed Firefox add-ons (they contain API keys, so they're mounted in, not built in).
+FIREFOX_DIR = Path(os.environ.get("FIREFOX_DIR", HERE / "firefox"))
 BASE = "/BookPortal/protected/"
 
 # Fixed fictional inmates. TDCJ and SID numbers are 8 digits like the real ones.
@@ -111,7 +114,7 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
       title and author. If configured, ISBNdb (isbndb.com) is asked too.</li>
   <li>Inmate numbers and names are never sent anywhere by the extension; they stay in
       the Book Portal page, which the volunteer submits themselves.</li>
-  <li>The extension stores only its own settings (Google Books and ISBNdb API keys) in the browser.
+  <li>The extension stores only its own settings (optional Google Books and ISBNdb API keys) in the browser.
       It collects no analytics and has no server of its own.</li>
 </ul>
 <p>Questions: Inside Books Project, Austin, Texas.</p>
@@ -232,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(page("IBP Book Portal Scanner privacy", PRIVACY))
         if path.startswith("/firefox/"):
             # Signed Firefox add-on + update manifest (deploy/sign-firefox.sh).
-            f = HERE / "firefox" / Path(path).name
+            f = FIREFOX_DIR / Path(path).name
             if f.is_file() and f.suffix in (".xpi", ".json"):
                 ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
                 return self.send(f.read_bytes(), ctype)

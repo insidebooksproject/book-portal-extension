@@ -1,3 +1,4 @@
 web-ext-artifacts/
 .amo-upload-uuid
 node_modules/
+keys.json

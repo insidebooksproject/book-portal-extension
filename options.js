@@ -37,6 +37,12 @@ for (const section of document.querySelectorAll("section[data-key]")) {
     keyEl.value = v[name] || "";
   });
 
+  chrome.runtime.sendMessage({ type: "keySource", name }).then((r) => {
+    if (r?.source === "built-in") {
+      keyEl.placeholder = "Built-in key in use (paste one here to override)";
+    }
+  }).catch(() => {});
+
   chrome.storage.managed?.get(name).then((v) => {
     if (!v[name]) return;
     keyEl.value = "";

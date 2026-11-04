@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -18,8 +19,9 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// No key configured in the test browser, so the setup warning shows.
-await page.waitForSelector("#ibp-scan-keywarn:not([hidden])", { timeout: 5000 });
+// The key warning shows only when there's no keys.json (built-in keys).
+await new Promise((r) => setTimeout(r, 500));
+assert.equal(await page.$eval("#ibp-scan-keywarn", (e) => e.hidden), existsSync(root + "keys.json"));
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

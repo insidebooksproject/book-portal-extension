@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # Sign the current manifest version as an unlisted (self-distributed) Firefox
-# add-on and publish it under mock-portal/firefox/, served at
-# https://bookportal.jstarr.me/firefox/ (updates.json is the gecko update_url).
-# Bump "version" in manifest.json first; AMO refuses a version twice.
-# AMO API credentials come from Bitwarden item "Mozilla" (hidden fields
-# addon-api-jwt-issuer / addon-api-jwt-secret); needs an unlocked vault.
-# Afterwards: commit mock-portal/firefox/, push, and run deploy/deploy.sh.
+# add-on, with the API keys from Bitwarden built in, and publish it to the
+# beelink, where https://bookportal.jstarr.me/firefox/ serves it
+# (updates.json is the manifest's gecko update_url).
+#
+# Signed files contain the keys, so they are kept out of git: the local copy
+# lives in web-ext-artifacts/firefox/ (gitignored) and is rsynced to
+# jstarr-beelink:/opt/mediaserver/bookportal/firefox/ (mounted into the
+# container). Bump "version" in manifest.json first; AMO refuses a version twice.
+# AMO API credentials: Bitwarden item "Mozilla". Needs an unlocked vault.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+HOST=${HOST:-jstarr-beelink}
+REMOTE=/opt/mediaserver/bookportal/firefox
 ID=$(jq -r .browser_specific_settings.gecko.id manifest.json)
 VER=$(jq -r .version manifest.json)
-OUT=mock-portal/firefox
+OUT=web-ext-artifacts/firefox
 XPI="ibp-book-portal-scanner-$VER.xpi"
+mkdir -p "$OUT"
 [[ -e $OUT/$XPI ]] && { echo "error: $XPI already signed; bump the version" >&2; exit 1; }
 
 BW_SESSION=$(bw-session)
@@ -24,18 +30,20 @@ export WEB_EXT_API_KEY WEB_EXT_API_SECRET
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-npx -y web-ext@8 sign --channel unlisted --source-dir . --artifacts-dir "$tmp"
-signed=$(ls "$tmp"/*.xpi)
-cp "$signed" "$OUT/$XPI"
+mkdir "$tmp/src" "$tmp/out"
+deploy/stage.sh "$tmp/src"
+npx -y web-ext@8 sign --channel unlisted --source-dir "$tmp/src" --artifacts-dir "$tmp/out"
+cp "$tmp"/out/*.xpi "$OUT/$XPI"
 cp "$OUT/$XPI" "$OUT/latest.xpi"
 
 # updates.json lists every signed version (Firefox picks the newest).
 python3 - "$OUT" "$ID" <<'PY'
 import json, pathlib, re, sys, hashlib
 out, addon_id = pathlib.Path(sys.argv[1]), sys.argv[2]
+key = lambda p: tuple(int(n) for n in re.search(r"-(\d[\d.]*)\.xpi$", p.name).group(1).split("."))
 updates = []
-for x in sorted(out.glob("ibp-book-portal-scanner-*.xpi")):
-    ver = re.search(r"-(\d[\d.]*)\.xpi$", x.name).group(1)
+for x in sorted(out.glob("ibp-book-portal-scanner-*.xpi"), key=key):
+    ver = ".".join(map(str, key(x)))
     updates.append({
         "version": ver,
         "update_link": f"https://bookportal.jstarr.me/firefox/{x.name}",
@@ -43,4 +51,7 @@ for x in sorted(out.glob("ibp-book-portal-scanner-*.xpi")):
     })
 (out / "updates.json").write_text(json.dumps({"addons": {addon_id: {"updates": updates}}}, indent=2) + "\n")
 PY
-echo "signed $XPI -> $OUT/ (commit it, push, then deploy/deploy.sh)"
+
+ssh "$HOST" mkdir -p "$REMOTE"
+rsync -a --chmod=F644,D755 "$OUT"/ "$HOST:$REMOTE/"
+echo "signed and published $XPI to $HOST:$REMOTE"
