@@ -29,14 +29,16 @@ artwork on a 128px transparent canvas.
 **Unpacked, for development:**
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
-2. **Required setup:** the Google Books API key (Bitwarden `books-apikey`).
-   It is never bundled in the extension. Either set it per browser in the
-   extension's **Details → Extension options** → **Save and test**, or (on
-   IBP machines) by browser policy, which the extension reads as managed
-   storage (`googleBooksKey`, schema in `managed_schema.json`). An ISBNdb key
-   (`isbndbKey`, optional, same two ways) makes ISBNdb the first lookup. Until a key is
-   set, the scan box shows a "Setup needed" warning and lookups use Open
-   Library only.
+2. **API keys:** release builds (signed Firefox `.xpi`, Chrome store zip)
+   have the Google Books and ISBNdb keys built in as `keys.json`, generated
+   from Bitwarden by `deploy/write-keys.sh` (items `accounts.google.com` field
+   `books-apikey`, and `ISBNDB` field `apikey`). `keys.json` is gitignored and
+   so are the built packages. Anyone who downloads a package can extract the
+   keys, so watch the ISBNdb quota and rotate if abused. For an unpacked dev
+   install, run `deploy/write-keys.sh` once. A key set in **Extension options**
+   or by browser policy (managed storage `googleBooksKey` / `isbndbKey`,
+   schema in `managed_schema.json`) overrides the built-in one. With no Google
+   key at all, the scan box shows a warning.
 
 ### Firefox
 
@@ -46,10 +48,13 @@ The same folder is also a Firefox extension. Signed, self-hosted builds:
   Firefox and click **Add**. It updates itself from
   `https://bookportal.jstarr.me/firefox/updates.json` (the manifest's gecko
   `update_url`).
-- **Release:** bump `version` in `manifest.json`, run `deploy/sign-firefox.sh`
-  (signs as an unlisted add-on on addons.mozilla.org with the API keys in
-  Bitwarden item `Mozilla`, then writes `mock-portal/firefox/`), commit, push,
-  and run `deploy/deploy.sh`.
+- **Release:** bump `version` in `manifest.json` (commit it), then run
+  `deploy/sign-firefox.sh`. It stages the files with `keys.json`, signs them as
+  an unlisted add-on on addons.mozilla.org (AMO API keys: Bitwarden item
+  `Mozilla`), keeps the signed files in `web-ext-artifacts/firefox/`
+  (gitignored, they contain the keys), regenerates `updates.json`, and
+  rsyncs that folder to `jstarr-beelink:/opt/mediaserver/bookportal/firefox/`,
+  which the mock container serves at `/firefox/`. No redeploy needed.
 - **Try unsigned:** `about:debugging#/runtime/this-firefox` → **Load Temporary
   Add-on…** → `manifest.json` (gone when Firefox restarts).
 - If the scan box doesn't appear, open the extension's options: if site access
