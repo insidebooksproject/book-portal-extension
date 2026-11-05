@@ -85,6 +85,32 @@ def find_inmate(search_type: str, value: str):
     return None
 
 
+# Stand-in for ibp-backend's GET /api/inmates/by-request/{id}, which maps an
+# old package label's request ID to its inmate. IDs up to 270049 exist, except
+# ones ending in 000 (not found); ...999 is a federal inmate and ...998 a
+# tossed request, to show those errors.
+LEGACY_MAX = 270049
+
+
+def legacy_request(request_id: int):
+    if not 0 < request_id <= LEGACY_MAX or request_id % 1000 == 0:
+        return None
+    tdcj = f"{(request_id * 37 + 1_000_000) % 10_000_000:08d}"
+    inmate = made_up_inmate(tdcj)
+    last, first = inmate["name"].split(", ")
+    return {
+        "jurisdiction": "Federal" if request_id % 1000 == 999 else "Texas",
+        "id": int(tdcj),
+        "first_name": first,
+        "last_name": last,
+        "requests": [{
+            "request_id": request_id,
+            "action": "Tossed" if request_id % 1000 == 998 else "Filled",
+            "date_processed": date.today().isoformat(),
+        }],
+    }
+
+
 def page(title: str, body: str) -> bytes:
     return f"""<!doctype html>
 <html lang="en">
@@ -253,6 +279,12 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file() and f.suffix in (".xpi", ".json"):
                 ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
                 return self.send(f.read_bytes(), ctype)
+        if path.startswith("/api/inmates/by-request/"):
+            rid = path.rsplit("/", 1)[1]
+            found = legacy_request(int(rid)) if rid.isdigit() else None
+            if found:
+                return self.send(json.dumps(found).encode(), "application/json")
+            return self.send(b'{"detail": "No request found"}', "application/json", 404)
         if path.startswith(BASE + "static/"):
             f = HERE / "static" / Path(path).name
             if f.is_file():

@@ -85,6 +85,19 @@ function classifyScan(raw, { scanned = false } = {}) {
   return { kind: "invalid", reason: "not an ISBN or TDCJ number" };
 }
 
+// Turn ibp-backend's answer for an old label into a TDCJ # or a reason.
+// `inmate` is {jurisdiction, id, first_name, last_name, action} (action: the
+// legacy request's, "Filled" or "Tossed"), or null if no such request.
+function legacyLabelResult(requestId, inmate) {
+  if (!inmate) return { ok: false, reason: `no request ${requestId} on the IBP server` };
+  if (inmate.jurisdiction !== "Texas") {
+    return { ok: false, reason: `request ${requestId} is a ${inmate.jurisdiction} package; the Book Portal is TDCJ only` };
+  }
+  if (inmate.action === "Tossed") return { ok: false, reason: `request ${requestId} was tossed, not filled` };
+  const name = [inmate.first_name, inmate.last_name].filter(Boolean).join(" ");
+  return { ok: true, tdcj: String(inmate.id).padStart(8, "0"), name };
+}
+
 // Local date as YYYY-MM-DD for <input type="date">.
 function todayIso(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
@@ -92,5 +105,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

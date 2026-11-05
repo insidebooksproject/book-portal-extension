@@ -12,7 +12,10 @@
   "host_permissions": [
     "https://openlibrary.org/*",
     "https://www.googleapis.com/*",
-    "https://api2.isbndb.com/*"
+    "https://api2.isbndb.com/*",
+    "http://ibp-server.local/*",
+    "http://localhost/*",
+    "https://bookportal.jstarr.me/*"
   ],
   "content_scripts": [
     {

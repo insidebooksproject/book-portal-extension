@@ -1,5 +1,6 @@
-// Looks up title/author for an ISBN. Runs in the service worker because
-// content scripts can't make cross-origin requests.
+// Looks up title/author for an ISBN, and the inmate for an old package label.
+// Runs in the service worker because content scripts can't make cross-origin
+// requests.
 //
 // Order: ISBNdb (only if a key is set), Open Library, Google Books. API keys
 // come from, in order: browser policy (managed storage), the options page, or
@@ -86,6 +87,44 @@ async function googleBooks(isbn) {
 
 const PROVIDERS = { isbndb, openLibrary, googleBooks };
 
+// Old package labels carry only the legacy request ID; ibp-backend maps it to
+// the inmate. The IBP server is reached on the LAN as ibp-server.local; on the
+// mock portal (demo and tests) the mock's own /api stands in for it.
+const IBP_API = "http://ibp-server.local/api";
+const MOCK_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^https:\/\/bookportal\.jstarr\.me$/];
+
+function ibpApi(senderUrl) {
+  try {
+    const origin = new URL(senderUrl).origin;
+    if (MOCK_ORIGINS.some((re) => re.test(origin))) return `${origin}/api`;
+  } catch (_) {
+    // no sender URL
+  }
+  return IBP_API;
+}
+
+// Returns {ok: true, inmate} (inmate null if there is no such request; only
+// the fields legacyLabelResult needs) or {ok: false, error}.
+async function lookupLegacy(requestId, senderUrl) {
+  const url = `${ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (res.status === 404) return { ok: true, inmate: null };
+    if (!res.ok) return { ok: false, error: `IBP server HTTP ${res.status}` };
+    const d = await res.json();
+    const req = (d.requests || []).find((r) => r.request_id === requestId);
+    return {
+      ok: true,
+      inmate: {
+        jurisdiction: d.jurisdiction, id: d.id, first_name: d.first_name, last_name: d.last_name,
+        action: req?.action,
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})` };
+  }
+}
+
 async function lookupIsbn(isbn) {
   const errors = [];
   for (const provider of [isbndb, openLibrary, googleBooks]) {
@@ -103,6 +142,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "lookupIsbn") {
     lookupIsbn(msg.isbn).then(sendResponse);
     return true; // async response
+  }
+  if (msg?.type === "lookupLegacy") {
+    lookupLegacy(msg.requestId, _sender.url || _sender.tab?.url).then(sendResponse);
+    return true;
   }
   if (msg?.type === "keyStatus") {
     // The Google Books key is the required setup step; ISBNdb is optional.

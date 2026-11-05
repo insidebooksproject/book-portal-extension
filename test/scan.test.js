@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -68,4 +68,12 @@ test("leading zeros, older or out-of-range numbers stay TDCJ numbers", () => {
     { kind: "tdcj", tdcj: "00270050" });
   assert.deepEqual(classifyScan("1234567", { scanned: true }), { kind: "tdcj", tdcj: "01234567" });
   assert.equal(classifyScan("TEX-123456-1", { scanned: true }).kind, "tdcj");
+});
+
+test("old label lookups: Texas filled request gives the TDCJ number", () => {
+  const tx = { jurisdiction: "Texas", id: 1234567, first_name: "Jane", last_name: "Doe", action: "Filled" };
+  assert.deepEqual(legacyLabelResult(268213, tx), { ok: true, tdcj: "01234567", name: "Jane Doe" });
+  assert.match(legacyLabelResult(268213, null).reason, /no request 268213/);
+  assert.match(legacyLabelResult(268213, { ...tx, jurisdiction: "Federal" }).reason, /TDCJ only/);
+  assert.match(legacyLabelResult(268213, { ...tx, action: "Tossed" }).reason, /tossed/);
 });

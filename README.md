@@ -11,12 +11,17 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
   (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
 - **Old package labels** (printed before the 2026-11-02 cutover) encode only
-  the legacy request ID (1–270049), which looks like a TDCJ #. Such a number
-  is refused, with a prompt to type the TDCJ # instead, when it arrives as a
-  scanner burst, or when it's typed and in 264807–270049 (the IDs on packages
-  from the six months before the cutover; no TDCJ inmate numbered in that
-  range had a package then). A number typed with leading zeros (`00268213`)
-  is always a TDCJ #.
+  the legacy request ID (1–270049), which looks like a TDCJ #. A bare number
+  is taken as an old label when it arrives as a scanner burst, or when it's
+  typed and in 264807–270049 (the IDs on packages from the six months before
+  the cutover; no TDCJ inmate numbered in that range had a package then). The
+  extension asks the IBP server (`http://ibp-server.local/api/inmates/by-request/<id>`,
+  so the computer must be on the IBP LAN) for that request's inmate and fills
+  in the TDCJ #. Federal or tossed requests, unknown IDs, or no server give an
+  error asking for the TDCJ # by hand. A number typed with leading zeros
+  (`00268213`) is always a TDCJ #. On the mock portal, the mock's own `/api`
+  stands in for the server (IDs ending in 000 are not found, 999 federal, 998
+  tossed).
 - Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**

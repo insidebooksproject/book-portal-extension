@@ -25,10 +25,17 @@ assert.equal(await page.$eval("#ibp-scan-keywarn", (e) => e.hidden), existsSync(
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
-// A scanned old numeric label is refused; an older one typed is a TDCJ #.
+// A scanned old numeric label is looked up on the (mock) IBP server; one it
+// doesn't know is refused; an older number typed is a TDCJ #.
+const st = () => page.$eval("#ibp-scan-status", e => e.textContent);
 await scan("123456");
-assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /123456 is an old package label/);
+await page.waitForFunction(() => document.getElementById("tdcj").value === "05567872", { timeout: 5000 });
+assert.match(await st(), /Old label 123456 → \w+ \w+, TDCJ # 05567872/);
+await scan("268000");
+await page.waitForFunction(() => /no request 268000/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
 assert.equal(await page.$eval("#tdcj", e => e.value), "");
+await scan("268999");
+await page.waitForFunction(() => /Federal package/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
 await page.type("#ibp-scan-input", "123456", { delay: 120 });
 await page.keyboard.press("Enter");
 assert.equal(await page.$eval("#tdcj", e => e.value), "00123456");

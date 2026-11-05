@@ -108,12 +108,36 @@
     maybeSearch();
   }
 
-  function handleTdcj(tdcj) {
+  function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`) {
+    legacySeq++; // a pending old-label lookup must not overwrite this
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
-    status(`TDCJ # ${tdcj}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
+    status(`${label}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
     maybeSearch();
+  }
+
+  // Old package label: ask the IBP server which inmate the request was for.
+  let legacySeq = 0;
+  async function handleLegacy(requestId) {
+    const seq = ++legacySeq;
+    haveInmate = false;
+    setValue(tdcjEl, "");
+    status(`Old package label ${requestId}: looking it up on the IBP server…`);
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({ type: "lookupLegacy", requestId });
+    } catch (e) {
+      res = { ok: false, error: String(e.message || e) };
+    }
+    if (seq !== legacySeq) return; // a newer label scan superseded this one
+    const r = res?.ok ? legacyLabelResult(requestId, res.inmate) : { ok: false, reason: res?.error };
+    if (!r.ok) {
+      status(`Old package label ${requestId}: ${r.reason}. ` +
+        "Type the inmate's 8-digit TDCJ # (with leading zeros) and press Enter.", "error");
+      return;
+    }
+    handleTdcj(r.tdcj, `Old label ${requestId} → ${r.name}, TDCJ # ${r.tdcj}`);
   }
 
   // Keystroke times since the last Enter, to tell a scanner's burst (a few
@@ -142,15 +166,13 @@
     const scan = classifyScan(raw, { scanned });
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
-    else if (scan.kind === "legacy") {
-      status(`${scan.requestId} is an old package label's request number, not a TDCJ #. ` +
-        "Type the inmate's 8-digit TDCJ # (with leading zeros) and press Enter.", "error");
-    }
+    else if (scan.kind === "legacy") handleLegacy(scan.requestId);
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
   });
 
   panel.querySelector("#ibp-scan-clear").addEventListener("click", () => {
     lookupSeq++;
+    legacySeq++;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
