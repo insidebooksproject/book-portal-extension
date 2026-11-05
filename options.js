@@ -1,57 +1,20 @@
-// One section per API key. A key set by browser policy (managed storage)
-// wins over the one saved here, and its field is locked.
+// Checks that book lookups work from this computer (the IBP server, or the
+// Open Library fallback, which the result names).
 
 const TEST_ISBN = "9780140449136";
+const statusEl = document.getElementById("status");
 
-for (const section of document.querySelectorAll("section[data-key]")) {
-  const name = section.dataset.key;
-  const provider = section.dataset.provider;
-  const keyEl = section.querySelector("input");
-  const saveBtn = section.querySelector(".save");
-  const statusEl = section.querySelector(".status");
-
-  const status = (text, kind = "info") => {
-    statusEl.textContent = text;
-    statusEl.dataset.kind = kind;
-  };
-
-  async function save() {
-    const value = keyEl.value.trim();
-    if (value) await chrome.storage.local.set({ [name]: value });
-    else await chrome.storage.local.remove(name);
-    status(value ? "Saved." : "Key removed.", "ok");
-    return value;
-  }
-
-  saveBtn.addEventListener("click", save);
-
-  section.querySelector(".test").addEventListener("click", async () => {
-    if (!keyEl.disabled && !(await save())) return;
-    status("Testing…");
-    const res = await chrome.runtime.sendMessage({ type: "testProvider", provider, isbn: TEST_ISBN });
-    if (res?.ok) status(`Key works: found “${res.book.title}”.`, "ok");
-    else status(`Key test failed: ${res?.error}`, "error");
-  });
-
-  chrome.storage.local.get(name).then((v) => {
-    keyEl.value = v[name] || "";
-  });
-
-  chrome.runtime.sendMessage({ type: "keySource", name }).then((r) => {
-    if (r?.source === "built-in") {
-      keyEl.placeholder = "Built-in key in use (paste one here to override)";
-    }
-  }).catch(() => {});
-
-  chrome.storage.managed?.get(name).then((v) => {
-    if (!v[name]) return;
-    keyEl.value = "";
-    keyEl.placeholder = "Set by administrator policy";
-    keyEl.disabled = true;
-    saveBtn.disabled = true;
-    status("Set by policy on this computer. “Save and test” tests it.", "ok");
-  }).catch(() => {});
+function status(text, kind = "info") {
+  statusEl.textContent = text;
+  statusEl.dataset.kind = kind;
 }
+
+document.getElementById("test").addEventListener("click", async () => {
+  status("Testing…");
+  const res = await chrome.runtime.sendMessage({ type: "lookupIsbn", isbn: TEST_ISBN });
+  if (res?.ok) status(`Lookup works: found “${res.book.title}” (${res.book.source}).`, "ok");
+  else status(`Lookup failed: ${res?.error}`, "error");
+});
 
 // Firefox lets users switch off an MV3 extension's host access; offer to
 // grant it back. Chrome grants it at install, so this stays hidden there.

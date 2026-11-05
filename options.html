@@ -5,10 +5,8 @@
   <title>IBP Book Portal Scanner options</title>
   <style>
     body { font: 14px system-ui, sans-serif; margin: 1em; min-width: 28em; }
-    input { width: 100%; box-sizing: border-box; padding: 0.3em; font-family: monospace; }
     section { margin-bottom: 1.2em; }
     .row { margin-top: 0.5em; }
-    .note { color: #555; font-size: 12px; }
     .status[data-kind="ok"] { color: #155724; }
     .status[data-kind="error"] { color: #a12020; }
   </style>
@@ -16,25 +14,18 @@
 <body>
   <div id="perms" hidden>
     <b>Site access is off.</b> The extension needs access to the Book Portal
-    and the book lookup sites to work.
+    the IBP server and Open Library to work.
     <div class="row"><button id="grant">Grant access</button></div>
     <hr>
   </div>
 
-  <p class="note">Lookups try ISBNdb (if a key is set), then Open Library, then Google Books.</p>
-
-  <section data-key="googleBooksKey" data-provider="googleBooks">
-    <label><b>Google Books API key</b></label>
-    <div class="row"><input type="password" autocomplete="off" spellcheck="false"></div>
-    <div class="row"><button class="save">Save</button> <button class="test">Save and test</button></div>
-    <div class="row status" role="status"></div>
-  </section>
-
-  <section data-key="isbndbKey" data-provider="isbndb">
-    <label><b>ISBNdb API key</b></label>
-    <div class="row"><input type="password" autocomplete="off" spellcheck="false"></div>
-    <div class="row"><button class="save">Save</button> <button class="test">Save and test</button></div>
-    <div class="row status" role="status"></div>
+  <section>
+    <p>Books are looked up on the IBP server (<code>ibp-server.local</code>),
+    which asks several book sites and merges their answers. No API keys are
+    needed here. If the server can't be reached, Open Library is asked
+    directly.</p>
+    <div class="row"><button id="test">Test book lookup</button></div>
+    <div class="row status" id="status" role="status"></div>
   </section>
 
   <script src="options.js"></script>

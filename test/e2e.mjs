@@ -1,14 +1,14 @@
 // End-to-end test: runs the mock portal and drives the real extension in
-// headless Chromium. Needs network (Open Library) and a Chromium binary.
+// headless Chromium. Needs a Chromium binary; the test ISBNs are canned in
+// the mock's /api/books, so no network is needed.
 //   npm install && npm run e2e      (CHROMIUM=/path/to/chromium to override)
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const port = 18137;
+const port = Number(process.env.E2E_PORT) || 18137;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
 await new Promise((r) => setTimeout(r, 800));
 const ext = root;
@@ -19,9 +19,6 @@ const browser = await puppeteer.launch({
 const page = await browser.newPage();
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// The key warning shows only when there's no keys.json (built-in keys).
-await new Promise((r) => setTimeout(r, 500));
-assert.equal(await page.$eval("#ibp-scan-keywarn", (e) => e.hidden), existsSync(root + "keys.json"));
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
@@ -47,7 +44,7 @@ const f = await page.evaluate(() => ({
   date: dateOrdered.value, tdcj: tdcj.value, inmate: inmateName.textContent,
   status: document.getElementById("ibp-scan-status").textContent }));
 console.log(f);
-assert.ok(f.title, "title filled");
+assert.equal(f.title, "Crime and Punishment");
 assert.equal(f.vendor, "Inside Book Project");
 assert.equal(f.tdcj, "01234567");
 assert.equal(f.inmate, "DOE, JOHN");
@@ -70,7 +67,10 @@ const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookV
 assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
 // Second shipment in a row: Search Inmate starts disabled and must still be pressed.
 assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
-await scan("9780140449136");
+// The book is looked up on the (mock) IBP server; a low-confidence merge says so.
+await scan("9780451524935");
+await page.waitForFunction(() => /Low confidence/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
+assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low confidence/);
 await scan("TEX-2345678-1");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");

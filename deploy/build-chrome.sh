@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Build the Chrome Web Store zip: the extension files with the API keys from
-# Bitwarden built in (keys.json) and the Firefox-only manifest keys
-# (background.scripts, browser_specific_settings) removed. The zip contains the
-# keys: keep it out of git (web-ext-artifacts/ is gitignored).
+# Build the Chrome Web Store zip: the extension files with the Firefox-only
+# manifest keys (background.scripts, browser_specific_settings) removed.
 # Output: web-ext-artifacts/ibp-book-portal-scanner-chrome-<version>.zip
 set -euo pipefail
 cd "$(dirname "$0")/.."
