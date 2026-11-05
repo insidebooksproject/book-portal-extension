@@ -15,6 +15,10 @@
     "http://localhost/*",
     "https://bookportal.jstarr.me/*"
   ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "content_scripts": [
     {
       "matches": [

@@ -7,6 +7,8 @@
     body { font: 14px system-ui, sans-serif; margin: 1em; min-width: 28em; }
     section { margin-bottom: 1.2em; }
     .row { margin-top: 0.5em; }
+    input { width: 100%; box-sizing: border-box; padding: 0.3em; font-family: monospace; }
+    .note { color: #555; font-size: 12px; }
     .status[data-kind="ok"] { color: #155724; }
     .status[data-kind="error"] { color: #a12020; }
   </style>
@@ -20,10 +22,16 @@
   </div>
 
   <section>
-    <p>Books are looked up on the IBP server (<code>ibp-server.local</code>),
-    which asks several book sites and merges their answers. No API keys are
-    needed here. If the server can't be reached, Open Library is asked
-    directly.</p>
+    <p>Books are looked up on the IBP server, which asks several book sites
+    and merges their answers. No API keys are needed here. If the server can't
+    be reached, Open Library is asked directly.</p>
+    <label for="server"><b>IBP server</b></label>
+    <div class="row"><input id="server" type="url" spellcheck="false"
+      placeholder="http://ibp-server.local"></div>
+    <div class="row note">Leave empty for <code>http://ibp-server.local</code>
+    (the IBP LAN). Off the LAN, the Pi's tailnet address
+    (<code>http://100.119.68.125</code>) works from a computer on the tailnet.</div>
+    <div class="row"><button id="save">Save</button></div>
     <div class="row"><button id="test">Test book lookup</button></div>
     <div class="row status" id="status" role="status"></div>
   </section>

@@ -74,6 +74,19 @@ assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low conf
 await scan("TEX-2345678-1");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
+// Options: a saved server address (here the mock, already a host permission
+// so no prompt) is where the options page's test lookup goes.
+const worker = await browser.waitForTarget((t) => t.type() === "service_worker");
+const extId = new URL(worker.url()).host;
+const opts = await browser.newPage();
+await opts.goto(`chrome-extension://${extId}/options.html`);
+await opts.type("#server", `localhost:${port}/`);
+await opts.click("#save");
+await opts.waitForFunction(() => /^Saved/.test(document.getElementById("status").textContent), { timeout: 5000 });
+assert.equal(await opts.$eval("#server", (e) => e.value), `http://localhost:${port}`);
+await opts.click("#test");
+await opts.waitForFunction(() => /Lookup works/.test(document.getElementById("status").textContent), { timeout: 10000 });
+assert.match(await opts.$eval("#status", (e) => e.textContent), /Crime and Punishment.*merged from the lookup sites/);
 await browser.close();
 server.kill();
 console.log("e2e ok");
