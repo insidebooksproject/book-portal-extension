@@ -18,26 +18,29 @@ async function openLibrary(isbn) {
   return { title, author, source: "Open Library" };
 }
 
-// The IBP server is reached on the LAN as ibp-server.local; on the mock portal
-// (demo and tests) the mock's own /api stands in for it.
-const IBP_API = "http://ibp-server.local/api";
+// The IBP server is reached on the LAN as ibp-server.local, unless the options
+// page set another address (serverUrl, e.g. the Pi's tailnet address for
+// testing off the LAN). On the mock portal (demo and tests) the mock's own
+// /api stands in for it.
+const DEFAULT_SERVER = "http://ibp-server.local";
 const MOCK_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^https:\/\/bookportal\.jstarr\.me$/];
 
-function ibpApi(senderUrl) {
+async function ibpApi(senderUrl) {
   try {
     const origin = new URL(senderUrl).origin;
     if (MOCK_ORIGINS.some((re) => re.test(origin))) return `${origin}/api`;
   } catch (_) {
-    // no sender URL
+    // no sender URL (e.g. the options page)
   }
-  return IBP_API;
+  const { serverUrl } = await chrome.storage.local.get("serverUrl");
+  return `${serverUrl || DEFAULT_SERVER}/api`;
 }
 
 // Old package labels carry only the legacy request ID; ibp-backend maps it to
 // the inmate. Returns {ok: true, inmate} (inmate null if there is no such request; only
 // the fields legacyLabelResult needs) or {ok: false, error}.
 async function lookupLegacy(requestId, senderUrl) {
-  const url = `${ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
+  const url = `${await ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.status === 404) return { ok: true, inmate: null };
@@ -72,7 +75,7 @@ const SOURCE_NAMES = {
 async function lookupIsbn(isbn, senderUrl) {
   let serverError;
   try {
-    const res = await fetch(`${ibpApi(senderUrl)}/books/${encodeURIComponent(isbn)}`, {
+    const res = await fetch(`${await ibpApi(senderUrl)}/books/${encodeURIComponent(isbn)}`, {
       signal: AbortSignal.timeout(20000),
     });
     if (res.status === 404) return { ok: false, error: "not found" };

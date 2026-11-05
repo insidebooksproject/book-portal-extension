@@ -47,7 +47,11 @@ artwork on a 128px transparent canvas.
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
 2. No API keys are needed: lookups go through the IBP server (see
    ibp-backend's `[books]` config). **Extension options → Test book lookup**
-   checks that this computer can reach it. Versions before 0.5 kept keys in
+   checks that this computer can reach it. **IBP server** in the options
+   overrides `http://ibp-server.local` for this browser only, e.g. with the
+   Pi's tailnet address `http://100.119.68.125` to test off the LAN (saving
+   asks for access to that address; the manifest's
+   `optional_host_permissions` allow any). Versions before 0.5 kept keys in
    the browser (built-in `keys.json`, the options page or browser policy);
    0.5 deletes the ones saved in options, and any policy keys can be removed.
 
