@@ -25,10 +25,18 @@ function isbn10To13(s) {
   return core + ((10 - (sum % 10)) % 10);
 }
 
-// Classify one scan or typed entry.
-// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj}, or
+// Highest legacy request ID (the old app's request autoid, kept as
+// Request.request_id by ibp-backend's migrate.py). Labels printed before the
+// 2026-11-02 cutover encode just this number; requests made since get no
+// legacy ID, so the range is closed.
+const LEGACY_MAX_REQUEST_ID = 270049;
+
+// Classify one scan or typed entry. `scanned` is true when the characters
+// arrived as a barcode scanner's burst rather than typed by hand.
+// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj},
+// {kind: "legacy", requestId} (an old numeric package label), or
 // {kind: "invalid", reason}.
-function classifyScan(raw) {
+function classifyScan(raw, { scanned = false } = {}) {
   // IBP package label barcode: JURISDICTION-INMATEID-INDEX, e.g. TEX-1234567-2
   // (ibp-backend/ibp/labels.py).
   const pkg = String(raw).trim().toUpperCase().match(/^([A-Z]{3})-(\d{1,8})-(\d+)$/);
@@ -44,6 +52,13 @@ function classifyScan(raw) {
 
   // TDCJ numbers are up to 8 digits (the portal's field maxlength).
   if (/^\d{1,8}$/.test(s)) {
+    // Old package labels are a bare Code128 of the request ID, which looks
+    // like a TDCJ # (6-digit TDCJ numbers exist too). Nothing else scanned
+    // here is a bare number in that range, so a scanned one is an old label;
+    // a typed one is still taken as a TDCJ #.
+    if (scanned && Number(s) <= LEGACY_MAX_REQUEST_ID) {
+      return { kind: "legacy", requestId: Number(s) };
+    }
     return { kind: "tdcj", tdcj: s.padStart(8, "0") };
   }
   if (s.length === 10) {
@@ -70,5 +85,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, LEGACY_MAX_REQUEST_ID, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

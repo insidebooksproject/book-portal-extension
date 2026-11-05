@@ -100,15 +100,36 @@
     maybeSearch();
   }
 
+  // Keystroke times since the last Enter, to tell a scanner's burst (a few
+  // ms per character) from typing.
+  let keyTimes = [];
+  const SCAN_GAP_MS = 50;
+  function wasScanned() {
+    if (keyTimes.length < 3) return false;
+    for (let i = 1; i < keyTimes.length; i++) {
+      if (keyTimes[i] - keyTimes[i - 1] > SCAN_GAP_MS) return false;
+    }
+    return true;
+  }
+
   input.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
+    if (e.key !== "Enter") {
+      if (e.key.length === 1) keyTimes.push(performance.now());
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     const raw = input.value;
+    const scanned = wasScanned();
+    keyTimes = [];
     input.value = "";
-    const scan = classifyScan(raw);
+    const scan = classifyScan(raw, { scanned });
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
+    else if (scan.kind === "legacy") {
+      status(`Old package label (request ${scan.requestId}): its barcode is not a TDCJ #. ` +
+        "Type the inmate's TDCJ # here and press Enter.", "error");
+    }
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
   });
 

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, LEGACY_MAX_REQUEST_ID, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -46,4 +46,18 @@ test("junk is rejected", () => {
 
 test("todayIso formats local date", () => {
   assert.equal(todayIso(new Date(2026, 0, 5)), "2026-01-05");
+});
+
+test("scanned bare request IDs are old package labels", () => {
+  assert.deepEqual(classifyScan("268213", { scanned: true }), { kind: "legacy", requestId: 268213 });
+  assert.deepEqual(classifyScan("48", { scanned: true }), { kind: "legacy", requestId: 48 });
+  assert.deepEqual(classifyScan(String(LEGACY_MAX_REQUEST_ID), { scanned: true }).kind, "legacy");
+});
+
+test("typed or out-of-range numbers stay TDCJ numbers", () => {
+  assert.deepEqual(classifyScan("268213"), { kind: "tdcj", tdcj: "00268213" });
+  assert.deepEqual(classifyScan(String(LEGACY_MAX_REQUEST_ID + 1), { scanned: true }),
+    { kind: "tdcj", tdcj: "00270050" });
+  assert.deepEqual(classifyScan("1234567", { scanned: true }), { kind: "tdcj", tdcj: "01234567" });
+  assert.equal(classifyScan("TEX-123456-1", { scanned: true }).kind, "tdcj");
 });
