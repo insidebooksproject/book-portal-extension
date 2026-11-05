@@ -5,8 +5,12 @@ Chrome extension for the TDCJ Book Portal's **Add New Shipment** form
 A volunteer scans a book's ISBN and the IBP package label (or types the
 ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
 
-- **ISBN** → title and author, looked up from ISBNdb (only if a key is set),
-  then Open Library, then Google Books. Both fields stay editable; fix odd titles before submitting.
+- **ISBN** → title and author from the IBP server
+  (`http://ibp-server.local/api/books/<isbn>`), which asks ISBNdb, Open
+  Library, Google Books and the Library of Congress and has Claude merge their
+  answers; the API keys live only on the server. A low-confidence merge says
+  so in the status line. If the server can't be reached, Open Library is asked
+  directly. Both fields stay editable; fix odd titles before submitting.
 - **Package label** (`TEX-<inmate id>-<index>` Code128, printed by ibp-backend)
   or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
   (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
@@ -41,16 +45,11 @@ artwork on a 128px transparent canvas.
 **Unpacked, for development:**
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
-2. **API keys:** release builds (signed Firefox `.xpi`, Chrome store zip)
-   have the Google Books and ISBNdb keys built in as `keys.json`, generated
-   from Bitwarden by `deploy/write-keys.sh` (items `accounts.google.com` field
-   `books-apikey`, and `ISBNDB` field `apikey`). `keys.json` is gitignored and
-   so are the built packages. Anyone who downloads a package can extract the
-   keys, so watch the ISBNdb quota and rotate if abused. For an unpacked dev
-   install, run `deploy/write-keys.sh` once. A key set in **Extension options**
-   or by browser policy (managed storage `googleBooksKey` / `isbndbKey`,
-   schema in `managed_schema.json`) overrides the built-in one. With no Google
-   key at all, the scan box shows a warning.
+2. No API keys are needed: lookups go through the IBP server (see
+   ibp-backend's `[books]` config). **Extension options → Test book lookup**
+   checks that this computer can reach it. Versions before 0.5 kept keys in
+   the browser (built-in `keys.json`, the options page or browser policy);
+   0.5 deletes the ones saved in options, and any policy keys can be removed.
 
 ### Firefox
 
@@ -61,10 +60,10 @@ The same folder is also a Firefox extension. Signed, self-hosted builds:
   `https://bookportal.jstarr.me/firefox/updates.json` (the manifest's gecko
   `update_url`).
 - **Release:** bump `version` in `manifest.json` (commit it), then run
-  `deploy/sign-firefox.sh`. It stages the files with `keys.json`, signs them as
+  `deploy/sign-firefox.sh`. It stages the files, signs them as
   an unlisted add-on on addons.mozilla.org (AMO API keys: Bitwarden item
   `Mozilla`), keeps the signed files in `web-ext-artifacts/firefox/`
-  (gitignored, they contain the keys), regenerates `updates.json`, and
+  (gitignored), regenerates `updates.json`, and
   rsyncs that folder to `jstarr-beelink:/opt/mediaserver/bookportal/firefox/`,
   which the mock container serves at `/firefox/`. No redeploy needed.
 - **Try unsigned:** `about:debugging#/runtime/this-firefox` → **Load Temporary
@@ -75,22 +74,17 @@ The same folder is also a Firefox extension. Signed, self-hosted builds:
 `npx web-ext lint --self-hosted` checks the package (one expected warning:
 Firefox ignores `background.service_worker`).
 
-### Getting a Google Books key
-
-1. <https://console.cloud.google.com/> → create (or pick) a project.
-2. **APIs & Services → Library** → enable **Books API**.
-3. **APIs & Services → Credentials → Create credentials → API key**.
-4. Edit the key: **API restrictions → Restrict key → Books API**. The free
-   quota is 1,000 requests/day, which is plenty here.
-
 ## Mock portal
 
 `mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
 pages, for demos and testing. It has the same form structure and element IDs
 the extension relies on, but none of TDCJ's branding, made-up inmates only
 (any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
-the "not found" dialog), and in-memory shipments (max 200; **Reset demo**
-clears them; a restart wipes them). Nothing is sent anywhere.
+the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
+confidence level, e.g. `9780451524935` is low; other ISBNs come from Open
+Library), and in-memory shipments (max 200; **Reset demo**
+clears them; a restart wipes them). Only ISBNs the mock doesn't know leave
+it (to Open Library).
 
 - Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
 - Hosted (public, no login): <https://bookportal.jstarr.me/BookPortal/protected/dashboard.action>,
@@ -106,8 +100,7 @@ If the real portal's page changes, update the mock to match.
 
 `npm test` runs the ISBN/TDCJ parsing tests. `npm install && npm run e2e`
 starts the mock portal and drives the extension through a whole shipment in
-headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`, and network for
-the ISBN lookup). After editing,
+headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`). After editing,
 press reload on the extension's card in `chrome://extensions` and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs

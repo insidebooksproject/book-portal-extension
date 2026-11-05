@@ -2,65 +2,14 @@
 // Runs in the service worker because content scripts can't make cross-origin
 // requests.
 //
-// Order: ISBNdb (only if a key is set), Open Library, Google Books. API keys
-// come from, in order: browser policy (managed storage), the options page, or
-// keys.json, which the release builds generate from Bitwarden (never in git;
-// deploy/write-keys.sh writes one for an unpacked dev install).
-
-const KEYS = ["googleBooksKey", "isbndbKey"];
-
-let bakedKeys;
-async function baked() {
-  if (bakedKeys === undefined) {
-    try {
-      const res = await fetch(chrome.runtime.getURL("keys.json"));
-      bakedKeys = res.ok ? await res.json() : {};
-    } catch (_) {
-      bakedKeys = {};
-    }
-  }
-  return bakedKeys;
-}
-
-async function getKey(name) {
-  try {
-    const managed = await chrome.storage.managed.get(name);
-    if (managed[name]) return { key: managed[name], source: "policy" };
-  } catch (_) {
-    // no policy, or managed storage unsupported
-  }
-  const local = await chrome.storage.local.get(name);
-  if (local[name]) return { key: local[name], source: "options" };
-  const built = (await baked())[name];
-  return built ? { key: built, source: "built-in" } : { key: "", source: "" };
-}
-
-// "Haig, Matt" -> "Matt Haig"; leaves anything else alone.
-function personName(s) {
-  const parts = String(s).split(",").map((p) => p.trim());
-  return parts.length === 2 && parts[0] && parts[1] ? `${parts[1]} ${parts[0]}` : String(s).trim();
-}
-
-async function isbndb(isbn) {
-  const { key } = await getKey("isbndbKey");
-  if (!key) return null; // optional provider
-  const res = await fetch(`https://api2.isbndb.com/book/${isbn}`, {
-    headers: { Authorization: key },
-  });
-  if (res.status === 404) return null;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(`ISBNdb HTTP ${res.status}: ${data.message || data.errorMessage || res.statusText}`);
-  }
-  const book = data.book;
-  if (!book?.title) return null;
-  const author = (book.authors || []).map(personName).join(", ");
-  return { title: book.title, author, source: "ISBNdb" };
-}
+// ISBNs are looked up on the IBP server (GET /api/books/{isbn}), which asks
+// ISBNdb, Open Library, Google Books and the Library of Congress and has
+// Claude merge their answers. The API keys stay on the server. If the server
+// can't be reached, Open Library (no key needed) is asked directly.
 
 async function openLibrary(isbn) {
   const url = `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`;
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`Open Library HTTP ${res.status}`);
   const book = (await res.json())[`ISBN:${isbn}`];
   if (!book) return null;
@@ -69,27 +18,8 @@ async function openLibrary(isbn) {
   return { title, author, source: "Open Library" };
 }
 
-async function googleBooks(isbn) {
-  const { key } = await getKey("googleBooksKey");
-  let url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`;
-  if (key) url += `&key=${encodeURIComponent(key)}`;
-  const res = await fetch(url);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(`Google Books HTTP ${res.status}: ${data.error?.message || res.statusText}`);
-  }
-  const info = data.items?.[0]?.volumeInfo;
-  if (!info) return null;
-  const title = [info.title, info.subtitle].filter(Boolean).join(": ");
-  const author = (info.authors || []).join(", ");
-  return { title, author, source: "Google Books" };
-}
-
-const PROVIDERS = { isbndb, openLibrary, googleBooks };
-
-// Old package labels carry only the legacy request ID; ibp-backend maps it to
-// the inmate. The IBP server is reached on the LAN as ibp-server.local; on the
-// mock portal (demo and tests) the mock's own /api stands in for it.
+// The IBP server is reached on the LAN as ibp-server.local; on the mock portal
+// (demo and tests) the mock's own /api stands in for it.
 const IBP_API = "http://ibp-server.local/api";
 const MOCK_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^https:\/\/bookportal\.jstarr\.me$/];
 
@@ -103,7 +33,8 @@ function ibpApi(senderUrl) {
   return IBP_API;
 }
 
-// Returns {ok: true, inmate} (inmate null if there is no such request; only
+// Old package labels carry only the legacy request ID; ibp-backend maps it to
+// the inmate. Returns {ok: true, inmate} (inmate null if there is no such request; only
 // the fields legacyLabelResult needs) or {ok: false, error}.
 async function lookupLegacy(requestId, senderUrl) {
   const url = `${ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
@@ -125,45 +56,68 @@ async function lookupLegacy(requestId, senderUrl) {
   }
 }
 
-async function lookupIsbn(isbn) {
-  const errors = [];
-  for (const provider of [isbndb, openLibrary, googleBooks]) {
-    try {
-      const book = await provider(isbn);
-      if (book && book.title) return { ok: true, book };
-    } catch (e) {
-      errors.push(String(e.message || e));
+// How the server decided on a title, for the status line.
+const SOURCE_NAMES = {
+  claude: "merged from the lookup sites",
+  isbndb: "ISBNdb",
+  openlibrary: "Open Library",
+  google: "Google Books",
+  loc: "Library of Congress",
+  manual: "saved by hand",
+};
+
+// Returns {ok: true, book: {title, author, source, confidence}} or
+// {ok: false, error}. A first lookup waits on several sites and Claude, so it
+// gets a longer timeout than the legacy label lookup.
+async function lookupIsbn(isbn, senderUrl) {
+  let serverError;
+  try {
+    const res = await fetch(`${ibpApi(senderUrl)}/books/${encodeURIComponent(isbn)}`, {
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 404) return { ok: false, error: "not found" };
+    if (res.status === 422) return { ok: false, error: "not a valid ISBN" };
+    if (res.ok) {
+      const b = await res.json();
+      return {
+        ok: true,
+        book: {
+          title: b.title,
+          author: b.author || "",
+          source: SOURCE_NAMES[b.source] || b.source,
+          confidence: b.confidence || null,
+        },
+      };
     }
+    serverError = `IBP server HTTP ${res.status}`;
+  } catch (e) {
+    serverError = `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`;
   }
-  return { ok: false, error: errors.length ? errors.join("; ") : "not found" };
+  try {
+    const book = await openLibrary(isbn);
+    if (book?.title) {
+      return { ok: true, book: { ...book, source: `${book.source}; ${serverError}`, confidence: null } };
+    }
+    return { ok: false, error: `${serverError}; not found on Open Library` };
+  } catch (e) {
+    return { ok: false, error: `${serverError}; ${e.message || e}` };
+  }
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const senderUrl = sender.url || sender.tab?.url;
   if (msg?.type === "lookupIsbn") {
-    lookupIsbn(msg.isbn).then(sendResponse);
+    lookupIsbn(msg.isbn, senderUrl).then(sendResponse);
     return true; // async response
   }
   if (msg?.type === "lookupLegacy") {
-    lookupLegacy(msg.requestId, _sender.url || _sender.tab?.url).then(sendResponse);
+    lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
     return true;
   }
-  if (msg?.type === "keyStatus") {
-    // The Google Books key is the required setup step; ISBNdb is optional.
-    Promise.all(KEYS.map(getKey)).then(([google, isbndbKey]) =>
-      sendResponse({ configured: !!google.key, google: google.source, isbndb: isbndbKey.source }),
-    );
-    return true;
-  }
-  if (msg?.type === "keySource") {
-    getKey(msg.name).then(({ source }) => sendResponse({ source }));
-    return true;
-  }
-  if (msg?.type === "testProvider") {
-    const provider = PROVIDERS[msg.provider];
-    if (!provider) return false;
-    provider(msg.isbn)
-      .then((book) => sendResponse(book ? { ok: true, book } : { ok: false, error: "no match (or no key set)" }))
-      .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
-    return true;
-  }
+});
+
+// Versions before 0.5 kept lookup API keys in local storage (from the options
+// page); they are no longer used, so don't leave them lying around.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.remove(["googleBooksKey", "isbndbKey"]).catch(() => {});
 });

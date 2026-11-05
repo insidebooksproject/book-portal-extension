@@ -15,6 +15,7 @@ import itertools
 import json
 import os
 import urllib.parse
+import urllib.request
 from datetime import date
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -92,6 +93,37 @@ def find_inmate(search_type: str, value: str):
 LEGACY_MAX = 270049
 
 
+# Stand-in for ibp-backend's GET /api/books/{isbn}. The real one asks several
+# book sites and has Claude merge them; here a few books are canned (as
+# Claude merges, with each confidence level) and anything else is asked of
+# Open Library, so the demo works with real books.
+BOOKS = {
+    "9780140449136": ("Crime and Punishment", "Fyodor Dostoyevsky", "claude", "high"),
+    "9780399590504": ("Educated: A Memoir", "Tara Westover", "claude", "medium"),
+    "9780451524935": ("1984", "George Orwell", "claude", "low"),
+}
+
+
+def book_lookup(isbn: str):
+    if isbn in BOOKS:
+        title, author, source, confidence = BOOKS[isbn]
+    else:
+        url = ("https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:"
+               + urllib.parse.quote(isbn))
+        try:
+            with urllib.request.urlopen(url, timeout=10) as res:
+                book = json.load(res).get(f"ISBN:{isbn}")
+        except (OSError, ValueError):
+            book = None
+        if not book or not book.get("title"):
+            return None
+        title = ": ".join(x for x in (book.get("title"), book.get("subtitle")) if x)
+        author = ", ".join(a.get("name", "") for a in book.get("authors") or [])
+        source, confidence = "openlibrary", None
+    return {"isbn": isbn, "title": title, "author": author or None,
+            "source": source, "confidence": confidence}
+
+
 def legacy_request(request_id: int):
     if not 0 < request_id <= LEGACY_MAX or request_id % 1000 == 0:
         return None
@@ -137,13 +169,14 @@ PRIVACY = """
 volunteers to fill in the TDCJ Book Portal's shipment form.</p>
 <ul>
   <li>It runs only on the TDCJ Book Portal's shipment pages (and this demo site).</li>
-  <li>When a book's ISBN is scanned, it sends <b>only that ISBN</b> to Open Library
-      (openlibrary.org) and, if needed, Google Books (googleapis.com) to look up the
-      title and author. If configured, ISBNdb (isbndb.com) is asked too.</li>
+  <li>When a book's ISBN is scanned, it sends <b>only that ISBN</b> to Inside Books
+      Project's own server on its local network, which looks up the title and author
+      on book sites (ISBNdb, Open Library, Google Books, the Library of Congress) and
+      uses Anthropic's Claude to merge their answers. If that server can't be reached,
+      the ISBN is sent to Open Library (openlibrary.org) directly.</li>
   <li>Inmate numbers and names are never sent anywhere by the extension; they stay in
       the Book Portal page, which the volunteer submits themselves.</li>
-  <li>The extension stores only its own settings (optional Google Books and ISBNdb API keys) in the browser.
-      It collects no analytics and has no server of its own.</li>
+  <li>The extension stores nothing in the browser and collects no analytics.</li>
 </ul>
 <p>Questions: Inside Books Project, Austin, Texas.</p>
 """
@@ -279,6 +312,14 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file() and f.suffix in (".xpi", ".json"):
                 ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
                 return self.send(f.read_bytes(), ctype)
+        if path.startswith("/api/books/"):
+            isbn = path.rsplit("/", 1)[1]
+            if not isbn.isdigit() or len(isbn) != 13:
+                return self.send(b'{"detail": "Not a valid ISBN."}', "application/json", 422)
+            found = book_lookup(isbn)
+            if found:
+                return self.send(json.dumps(found).encode(), "application/json")
+            return self.send(b'{"detail": "Book not found."}', "application/json", 404)
         if path.startswith("/api/inmates/by-request/"):
             rid = path.rsplit("/", 1)[1]
             found = legacy_request(int(rid)) if rid.isdigit() else None

@@ -104,7 +104,8 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    status(`Book: ${res.book.title} (${res.book.source})${haveInmate ? "" : ". Now scan the package label."}`, "ok");
+    const unsure = res.book.confidence === "low" ? " Low confidence: check the title and author." : "";
+    status(`Book: ${res.book.title} (${res.book.source}).${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
     maybeSearch();
   }
 
@@ -212,17 +213,6 @@
       if (e.key.length === 1) lastKey = now;
     }, true);
   }
-
-  // Setup check: the Google Books key is a required install step.
-  const keyWarn = document.createElement("div");
-  keyWarn.id = "ibp-scan-keywarn";
-  keyWarn.hidden = true;
-  keyWarn.textContent = "No Google Books API key is configured (built-in keys are only in released " +
-    "versions; set one in the extension options). Lookups may miss more books.";
-  panel.appendChild(keyWarn);
-  chrome.runtime.sendMessage({ type: "keyStatus" })
-    .then((r) => { keyWarn.hidden = !!r?.configured; })
-    .catch(() => {});
 
   // After a submit the portal reloads with the last book's title and author
   // kept (to send it to more recipients) and the vendor reset. Each package

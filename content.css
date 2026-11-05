@@ -24,11 +24,3 @@
 }
 #ibp-scan-status[data-kind="ok"] { color: #155724; }
 #ibp-scan-status[data-kind="error"] { color: #a12020; font-weight: bold; }
-#ibp-scan-keywarn {
-  margin-top: 0.5em;
-  padding: 0.3em 0.6em;
-  background: #fff3cd;
-  border: 1px solid #e0b400;
-  border-radius: 4px;
-  color: #6b4e00;
-}

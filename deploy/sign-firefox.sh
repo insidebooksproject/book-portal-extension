@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Sign the current manifest version as an unlisted (self-distributed) Firefox
-# add-on, with the API keys from Bitwarden built in, and publish it to the
-# beelink, where https://bookportal.jstarr.me/firefox/ serves it
-# (updates.json is the manifest's gecko update_url).
+# add-on and publish it to the beelink, where
+# https://bookportal.jstarr.me/firefox/ serves it (updates.json is the
+# manifest's gecko update_url).
 #
-# Signed files contain the keys, so they are kept out of git: the local copy
-# lives in web-ext-artifacts/firefox/ (gitignored) and is rsynced to
+# Signed files are kept out of git: the local copy lives in
+# web-ext-artifacts/firefox/ (gitignored) and is rsynced to
 # jstarr-beelink:/opt/mediaserver/bookportal/firefox/ (mounted into the
 # container). Bump "version" in manifest.json first; AMO refuses a version twice.
 # AMO API credentials: Bitwarden item "Mozilla". Needs an unlocked vault.
@@ -32,8 +32,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/src" "$tmp/out"
 deploy/stage.sh "$tmp/src"
-# --no-config-discovery: the repo's web-ext-config.mjs ignores keys.json, which
-# is exactly what this staged copy must include.
+# --no-config-discovery: the staged copy is already just the extension files.
 npx -y web-ext@8 sign --no-config-discovery --channel unlisted --source-dir "$tmp/src" --artifacts-dir "$tmp/out"
 cp "$tmp"/out/*.xpi "$OUT/$XPI"
 cp "$OUT/$XPI" "$OUT/latest.xpi"
