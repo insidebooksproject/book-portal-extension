@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, LEGACY_MAX_REQUEST_ID, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -54,8 +54,16 @@ test("scanned bare request IDs are old package labels", () => {
   assert.deepEqual(classifyScan(String(LEGACY_MAX_REQUEST_ID), { scanned: true }).kind, "legacy");
 });
 
-test("typed or out-of-range numbers stay TDCJ numbers", () => {
-  assert.deepEqual(classifyScan("268213"), { kind: "tdcj", tdcj: "00268213" });
+test("typed numbers in the recent legacy range are old labels too", () => {
+  assert.deepEqual(classifyScan("268213"), { kind: "legacy", requestId: 268213 });
+  assert.equal(classifyScan(String(LEGACY_RECENT_MIN)).kind, "legacy");
+  assert.equal(classifyScan(String(LEGACY_MAX_REQUEST_ID)).kind, "legacy");
+});
+
+test("leading zeros, older or out-of-range numbers stay TDCJ numbers", () => {
+  assert.deepEqual(classifyScan("00268213"), { kind: "tdcj", tdcj: "00268213" });
+  assert.deepEqual(classifyScan("0268213", { scanned: true }), { kind: "tdcj", tdcj: "00268213" });
+  assert.deepEqual(classifyScan(String(LEGACY_RECENT_MIN - 1)), { kind: "tdcj", tdcj: "00264806" });
   assert.deepEqual(classifyScan(String(LEGACY_MAX_REQUEST_ID + 1), { scanned: true }),
     { kind: "tdcj", tdcj: "00270050" });
   assert.deepEqual(classifyScan("1234567", { scanned: true }), { kind: "tdcj", tdcj: "01234567" });

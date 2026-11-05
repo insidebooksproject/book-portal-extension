@@ -30,6 +30,11 @@ function isbn10To13(s) {
 // 2026-11-02 cutover encode just this number; requests made since get no
 // legacy ID, so the range is closed.
 const LEGACY_MAX_REQUEST_ID = 270049;
+// Lowest legacy ID on a package processed in the six months before the
+// cutover. No TDCJ inmate with a number in [LEGACY_RECENT_MIN,
+// LEGACY_MAX_REQUEST_ID] had a package in that time (checked 2026-11-05), so a
+// bare number there, scanned or typed, is taken as an old label.
+const LEGACY_RECENT_MIN = 264807;
 
 // Classify one scan or typed entry. `scanned` is true when the characters
 // arrived as a barcode scanner's burst rather than typed by hand.
@@ -53,11 +58,13 @@ function classifyScan(raw, { scanned = false } = {}) {
   // TDCJ numbers are up to 8 digits (the portal's field maxlength).
   if (/^\d{1,8}$/.test(s)) {
     // Old package labels are a bare Code128 of the request ID, which looks
-    // like a TDCJ # (6-digit TDCJ numbers exist too). Nothing else scanned
-    // here is a bare number in that range, so a scanned one is an old label;
-    // a typed one is still taken as a TDCJ #.
-    if (scanned && Number(s) <= LEGACY_MAX_REQUEST_ID) {
-      return { kind: "legacy", requestId: Number(s) };
+    // like a TDCJ # (6-digit TDCJ numbers exist too). A scanned bare number
+    // in the legacy range is an old label (nothing else scanned here is one);
+    // a typed one is too if it's in the recent range. Old labels never have
+    // leading zeros, so a number typed with them is always a TDCJ #.
+    const n = Number(s);
+    if (!s.startsWith("0") && n <= LEGACY_MAX_REQUEST_ID && (scanned || n >= LEGACY_RECENT_MIN)) {
+      return { kind: "legacy", requestId: n };
     }
     return { kind: "tdcj", tdcj: s.padStart(8, "0") };
   }
@@ -85,5 +92,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, LEGACY_MAX_REQUEST_ID, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

@@ -25,13 +25,13 @@ assert.equal(await page.$eval("#ibp-scan-keywarn", (e) => e.hidden), existsSync(
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
-// An old numeric label scanned is refused; the same number typed is a TDCJ #.
-await scan("268213");
-assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /Old package label \(request 268213\)/);
+// A scanned old numeric label is refused; an older one typed is a TDCJ #.
+await scan("123456");
+assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /123456 is an old package label/);
 assert.equal(await page.$eval("#tdcj", e => e.value), "");
-await page.type("#ibp-scan-input", "268213", { delay: 120 });
+await page.type("#ibp-scan-input", "123456", { delay: 120 });
 await page.keyboard.press("Enter");
-assert.equal(await page.$eval("#tdcj", e => e.value), "00268213");
+assert.equal(await page.$eval("#tdcj", e => e.value), "00123456");
 await scan("TEX-1234567-2");
 await scan("9780140449136");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });

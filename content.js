@@ -127,8 +127,8 @@
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
     else if (scan.kind === "legacy") {
-      status(`Old package label (request ${scan.requestId}): its barcode is not a TDCJ #. ` +
-        "Type the inmate's TDCJ # here and press Enter.", "error");
+      status(`${scan.requestId} is an old package label's request number, not a TDCJ #. ` +
+        "Type the inmate's 8-digit TDCJ # (with leading zeros) and press Enter.", "error");
     }
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
   });
