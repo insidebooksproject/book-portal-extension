@@ -54,8 +54,19 @@ assert.ok(await page.$eval("#dialog_inmate_detail", (d) => d.open), "scan burst 
 await new Promise((r) => setTimeout(r, 200));
 await page.keyboard.press("Enter");
 await page.waitForNavigation();
-assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /saved/);
+assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /Submission successful/);
 assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
+// The reloaded page keeps the last title/author and resets the vendor; the
+// extension clears the book and refills the vendor.
+const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookVendor.value,
+  more: [...document.querySelectorAll("a")].some((a) => a.textContent.includes("No More Recipients")) }));
+assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
+// Second shipment in a row: Search Inmate starts disabled and must still be pressed.
+assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
+await scan("9780140449136");
+await scan("TEX-2345678-1");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
 await browser.close();
 server.kill();
 console.log("e2e ok");

@@ -59,12 +59,28 @@
     if (dateEl && !dateEl.value) dateEl.value = todayIso();
   }
 
-  function maybeSearch() {
-    if (haveBook && haveInmate) {
-      setDefaults();
-      status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
-      searchBtn.click();
+  // The portal keeps Search Inmate disabled until its own validation, which
+  // runs on a ~300 ms timer, passes (title and author 3-100 characters, a
+  // vendor, a date, an 8-digit SID or TDCJ #). Clicking it before then does
+  // nothing, so wait for it to enable.
+  const ENABLE_TIMEOUT_MS = 3000;
+  let searchSeq = 0;
+  async function maybeSearch() {
+    if (!(haveBook && haveInmate)) return;
+    const seq = ++searchSeq;
+    setDefaults();
+    const start = performance.now();
+    while (searchBtn.disabled && performance.now() - start < ENABLE_TIMEOUT_MS) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (seq !== searchSeq || !(haveBook && haveInmate)) return; // superseded or cleared
     }
+    if (searchBtn.disabled) {
+      status("The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
+        "at least 3 characters, and vendor and date must be set.", "error");
+      return;
+    }
+    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
+    searchBtn.click();
   }
 
   async function handleIsbn(isbn) {
@@ -186,6 +202,14 @@
     .then((r) => { keyWarn.hidden = !!r?.configured; })
     .catch(() => {});
 
+  // After a submit the portal reloads with the last book's title and author
+  // kept (to send it to more recipients) and the vendor reset. Each package
+  // gets its own book here, so clear them: a stale title must not ride along
+  // with the next inmate.
+  if ($("div_shipment_confirmation_message")) {
+    setValue(titleEl, "");
+    setValue(authorEl, "");
+  }
   setDefaults();
   input.focus();
 })();
