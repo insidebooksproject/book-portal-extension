@@ -11,6 +11,7 @@ are made up, shipments live in memory and vanish on exit.
 
 import argparse
 import html
+import itertools
 import json
 import os
 import urllib.parse
@@ -41,6 +42,7 @@ VENDORS = [
 ]
 
 SHIPMENTS: list[dict] = []
+SHIPMENT_IDS = itertools.count(1)
 MAX_SHIPMENTS = 200  # it's public-facing; keep memory bounded
 
 
@@ -143,7 +145,12 @@ Fixed test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATE
 """)
 
 
-def entry(confirmation: str = "") -> bytes:
+def entry(confirmation: str = "", kept: dict | None = None) -> bytes:
+    # After a submit the real portal reloads this page with title, author and
+    # date kept (for sending the same book to more recipients), vendor reset,
+    # SID/TDCJ cleared, and "No More Recipients to Add" in place of Cancel.
+    kept = kept or {}
+    val = lambda k: html.escape(kept.get(k, ""), quote=True)
     options = '<option value="">-- Select Vendor--</option>' + "".join(
         f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in VENDORS
     ) + '<option value="--OTHER--">--OTHER--</option>'
@@ -159,24 +166,25 @@ def entry(confirmation: str = "") -> bytes:
   <fieldset>
     <legend>Book</legend>
     <label for="bookTitle">Title:</label>
-    <input type="text" id="bookTitle" name="shipment.book.title" maxlength="100">
+    <input type="text" id="bookTitle" name="shipment.book.title" maxlength="100" value="{val('title')}">
     <label for="bookAuthor">Author:</label>
-    <input type="text" id="bookAuthor" name="shipment.book.author" maxlength="100">
+    <input type="text" id="bookAuthor" name="shipment.book.author" maxlength="100" value="{val('author')}">
     <label for="bookVendor">Vendor:</label>
     <select id="bookVendor" name="shipment.book.vendor">{options}</select>
     <input type="text" id="otherVendorInput" style="display:none" placeholder="Vendor name">
     <label for="dateOrdered">Date Ordered:</label>
-    <input type="date" id="dateOrdered" name="shipment.dateOrdered">
+    <input type="date" id="dateOrdered" name="shipment.dateOrdered" value="{val('dateOrdered')}">
   </fieldset>
   <fieldset>
-    <legend>Inmate (enter SID # or TDCJ #)</legend>
+    <legend>{"Search Another Inmate by" if kept else "Inmate"} (enter SID # or TDCJ #)</legend>
     <label for="sid">SID #:</label>
     <input type="text" id="sid" name="inmate.sid" maxlength="8">
     <label for="tdcj">TDCJ #:</label>
     <input type="text" id="tdcj" name="inmate.tdcj" maxlength="8">
   </fieldset>
-  <button type="submit" id="button_search_inmate" class="btn" onclick="searchInmate(this, event)">Search Inmate</button>
-  <a href="dashboard.action">Cancel</a>
+  <!-- Disabled until every required field is valid (mock.js), like the real page. -->
+  <button type="submit" id="button_search_inmate" class="btn" disabled>Search Inmate</button>
+  {'<a class="btn" href="dashboard.action">No More Recipients to Add</a>' if kept else '<a href="dashboard.action">Cancel</a>'}
 </form>
 
 <dialog id="dialog_no_inmate_found">
@@ -192,8 +200,8 @@ def entry(confirmation: str = "") -> bytes:
     <dt>TDCJ #</dt><dd id="inmateTDCJ"></dd>
     <dt>Unit</dt><dd id="inmateUnit"></dd>
   </dl>
-  <button type="submit" id="cancel_inmate_detail" class="btn secondary" onclick="closeInmateDetail(this, event)">Cancel</button>
-  <button type="submit" id="button_submit_shipment_to_inmate" class="btn" onclick="submitShipmentEntry(this, event)">Submit Shipment for Inmate</button>
+  <button type="submit" id="cancel_inmate_detail" class="btn secondary">Cancel</button>
+  <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
 </dialog>
 
 <form id="form_submit_shipment_entry" action="{BASE}submitShipmentEntry.action" method="post">
@@ -227,6 +235,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == BASE + "dashboard.action":
             return self.send(dashboard())
         if path == BASE + "startShipmentEntry.action":
+            # The real portal redirects here after a submit, with ?shipment.id=N.
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            sid = q.get("shipment.id", [""])[0]
+            s = next((s for s in SHIPMENTS if str(s["id"]) == sid), None)
+            if s:
+                return self.send(entry(f"Submission successful.  Confirmation #: {s['id']}", s))
             return self.send(entry())
         if path == BASE + "reset.action":
             SHIPMENTS.clear()
@@ -278,6 +292,7 @@ class Handler(BaseHTTPRequestHandler):
             if not inmate or not f.get("title"):
                 return self.send(entry("Shipment NOT saved: missing title or inmate."))
             SHIPMENTS.append({
+                "id": next(SHIPMENT_IDS),
                 "name": inmate["name"],
                 "title": f["title"],
                 "author": f.get("author", ""),
@@ -286,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
             })
             del SHIPMENTS[:-MAX_SHIPMENTS]
             print(f"mock shipment: {SHIPMENTS[-1]}", flush=True)
-            return self.send(entry(f"Shipment of “{f['title']}” for {inmate['name']} saved (mock)."))
+            return self.redirect(f"{BASE}startShipmentEntry.action?shipment.id={SHIPMENTS[-1]['id']}")
         self.send(b"Not found", "text/plain", 404)
 
 

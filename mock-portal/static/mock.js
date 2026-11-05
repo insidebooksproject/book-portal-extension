@@ -1,10 +1,33 @@
 // Mock of the portal's shipment-entry behavior: Search Inmate POSTs to
 // searchInmate and shows a confirm dialog; Submit copies the fields into the
 // hidden form and posts it. Same element IDs as the real page.
+//
+// Like the real page, the buttons get their handlers from script (no onclick
+// attributes), and Search Inmate stays disabled until every required field is
+// valid. The real page checks on a ~300 ms timer, so a field set by script
+// doesn't enable the button right away; the mock keeps that delay.
 
 const gebid = (id) => document.getElementById(id);
 
+// The real page's rules (fetched from fetchScreenValidationValidation).
+function fieldsValid() {
+  const len = (id, min, max) => {
+    const v = gebid(id)?.value.trim() ?? "";
+    return v.length >= min && v.length <= max;
+  };
+  const eight = (id) => /^\d{8}$/.test(gebid(id)?.value ?? "");
+  const vendor = gebid("bookVendor").value === "--OTHER--" ? len("otherVendorInput", 3, 99) : len("bookVendor", 3, 99);
+  return len("bookTitle", 3, 100) && len("bookAuthor", 3, 100) && vendor &&
+    gebid("dateOrdered").value !== "" && (eight("sid") || eight("tdcj"));
+}
+
 window.addEventListener("load", () => {
+  gebid("button_search_inmate")?.addEventListener("click", (e) => searchInmate(e.currentTarget, e));
+  gebid("cancel_inmate_detail")?.addEventListener("click", (e) => closeInmateDetail(e.currentTarget, e));
+  gebid("button_submit_shipment_to_inmate")?.addEventListener("click", (e) => submitShipmentEntry(e.currentTarget, e));
+  const search = gebid("button_search_inmate");
+  if (search) setInterval(() => { search.disabled = !fieldsValid(); }, 300);
+
   gebid("button_close_no_inmate_match")?.addEventListener("click", (e) => {
     e.preventDefault();
     gebid("dialog_no_inmate_found").close();
