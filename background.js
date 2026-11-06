@@ -1,6 +1,7 @@
-// Looks up title/author for an ISBN, and the inmate for an old package label.
-// Runs in the service worker because content scripts can't make cross-origin
-// requests.
+// Looks up title/author for an ISBN and the inmate for an old package label,
+// and serves batch registration (the queue of books to register, and
+// reporting one registered). Runs in the service worker because content
+// scripts can't make cross-origin requests.
 //
 // ISBNs are looked up on the IBP server (GET /api/books/{isbn}), which asks
 // ISBNdb, Open Library, Google Books and the Library of Congress and has
@@ -25,22 +26,96 @@ async function openLibrary(isbn) {
 const DEFAULT_SERVER = "http://ibp-server.local";
 const MOCK_ORIGINS = [/^http:\/\/localhost(:\d+)?$/, /^https:\/\/bookportal\.jstarr\.me$/];
 
-async function ibpApi(senderUrl) {
+const PORTAL_ORIGIN = "https://bookportal.tdcj.texas.gov";
+
+function originOf(url) {
   try {
-    const origin = new URL(senderUrl).origin;
-    if (MOCK_ORIGINS.some((re) => re.test(origin))) return `${origin}/api`;
+    return new URL(url).origin;
   } catch (_) {
-    // no sender URL (e.g. the options page)
+    return null; // no sender URL (e.g. the options page)
   }
+}
+
+const isMockOrigin = (origin) => MOCK_ORIGINS.some((re) => re.test(origin || ""));
+
+async function configuredServer() {
   const { serverUrl } = await chrome.storage.local.get("serverUrl");
-  return `${serverUrl || DEFAULT_SERVER}/api`;
+  return serverUrl || DEFAULT_SERVER;
+}
+
+async function ibpApi(senderUrl) {
+  const origin = originOf(senderUrl);
+  if (isMockOrigin(origin)) return `${origin}/api`;
+  return `${await configuredServer()}/api`;
+}
+
+// Batch registration marks real books registered, so it talks to the
+// configured IBP server only for the real portal, as the message's sender
+// (set by the browser, not the page) shows. The mock portal gets its own
+// /api, as for lookups, so a demo can never mark real books. Anything else
+// is refused. Returns {api, station} (station: where the IBP frontend's
+// package pages are) or null.
+async function batchServer(senderUrl) {
+  const origin = originOf(senderUrl);
+  if (isMockOrigin(origin)) return { api: `${origin}/api`, station: origin };
+  if (origin === PORTAL_ORIGIN) {
+    const server = await configuredServer();
+    return { api: `${server}/api`, station: server };
+  }
+  return null;
+}
+
+const unreachable = (e) =>
+  `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`;
+
+async function errorDetail(res) {
+  try {
+    const d = (await res.json()).detail;
+    return typeof d === "string" ? d : JSON.stringify(d);
+  } catch (_) {
+    return `HTTP ${res.status}`;
+  }
+}
+
+// Returns {ok: true, entries, station} or {ok: false, error}.
+async function batchQueue(senderUrl) {
+  const server = await batchServer(senderUrl);
+  if (!server) return { ok: false, error: "batch registration only runs on the Book Portal" };
+  try {
+    const res = await fetch(`${server.api}/registration-queue`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return { ok: false, error: `IBP server: ${await errorDetail(res)}` };
+    const entries = await res.json();
+    if (!Array.isArray(entries)) return { ok: false, error: "IBP server: unexpected answer" };
+    return { ok: true, entries, station: server.station };
+  } catch (e) {
+    return { ok: false, error: unreachable(e) };
+  }
+}
+
+// Report one book registered. Returns {ok, status, detail}; status 0 if the
+// server couldn't be reached (or the sender isn't allowed).
+async function batchRegister({ code, itemId, revision }, senderUrl) {
+  const server = await batchServer(senderUrl);
+  if (!server) return { ok: false, status: 0, detail: "batch registration only runs on the Book Portal" };
+  const url = `${server.api}/requests/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}/registrations`;
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision }),
+      signal: AbortSignal.timeout(10000),
+    });
+    return { ok: res.ok, status: res.status, detail: res.ok ? "" : await errorDetail(res) };
+  } catch (e) {
+    return { ok: false, status: 0, detail: unreachable(e) };
+  }
 }
 
 // Old package labels carry only the legacy request ID; ibp-backend maps it to
 // the inmate. Returns {ok: true, inmate} (inmate null if there is no such request; only
 // the fields legacyLabelResult needs) or {ok: false, error}.
 async function lookupLegacy(requestId, senderUrl) {
-  const url = `${await ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
+  const url = `${await ibpApi(senderUrl)}/requests/legacy/${encodeURIComponent(requestId)}/inmate`;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.status === 404) return { ok: true, inmate: null };
@@ -55,7 +130,7 @@ async function lookupLegacy(requestId, senderUrl) {
       },
     };
   } catch (e) {
-    return { ok: false, error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})` };
+    return { ok: false, error: unreachable(e) };
   }
 }
 
@@ -115,6 +190,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg?.type === "lookupLegacy") {
     lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "batchQueue") {
+    batchQueue(senderUrl).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "batchRegister") {
+    batchRegister(msg, senderUrl).then(sendResponse);
     return true;
   }
 });
