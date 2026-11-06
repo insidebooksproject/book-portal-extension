@@ -8,6 +8,12 @@
 // Claude merge their answers. The API keys stay on the server. If the server
 // can't be reached, Open Library (no key needed) is asked directly.
 
+// batch-core.js (shared with the content scripts): loaded by the manifest's
+// background "scripts" in Firefox, imported here in Chrome's service worker.
+if (typeof registrationOutcome === "undefined" && typeof importScripts === "function") {
+  importScripts("batch-core.js");
+}
+
 async function openLibrary(isbn) {
   const url = `https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`;
   const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
@@ -95,28 +101,112 @@ async function batchQueue(senderUrl) {
   }
 }
 
-// Report one book registered. `api` is the server the batch was loaded
-// from; a report for any other server (a demo's batch on the real portal, or
-// the server setting changed mid-batch) is refused. Returns {ok, status,
-// detail}; status 0 if the server couldn't be reached or the report was
-// refused.
-async function batchRegister({ code, itemId, revision, api }, senderUrl) {
-  const server = await batchServer(senderUrl);
-  if (!server) return { ok: false, status: 0, detail: "batch registration only runs on the Book Portal" };
-  if (api !== server.api) return { ok: false, status: 0, detail: "this batch was loaded from another IBP server" };
-  const url = `${server.api}/requests/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}/registrations`;
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revision }),
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
-    return { ok: res.ok, status: res.status, detail: res.ok ? "" : await errorDetail(res) };
-  } catch (e) {
-    return { ok: false, status: 0, detail: unreachable(e) };
+// --- The batch store ------------------------------------------------------
+// The batch in progress lives in chrome.storage.local ("ibpBatch") and only
+// this worker writes it, one operation at a time, so a tab's read-check-write
+// can't interleave with another tab's. Every write names the version it was
+// based on (compare-and-swap) and is checked against the sender's tab and
+// site, which the browser sets and a page can't forge.
+const BATCH_KEY = "ibpBatch";
+let batchChain = Promise.resolve();
+function serial(fn) {
+  const run = batchChain.then(fn, fn);
+  batchChain = run.catch(() => {});
+  return run;
+}
+
+const storedBatch = async () => (await chrome.storage.local.get(BATCH_KEY))[BATCH_KEY] || null;
+const freshArmElsewhere = (b, tabId) => b?.armed && Date.now() - b.armed.at < ARM_TTL_MS && b.armed.tab !== tabId;
+
+// Returns {ok: true, state} or {ok: false, state, error} (state: the stored batch).
+async function batchWrite({ expectVersion, state, takeover }, sender) {
+  const tabId = sender.tab?.id;
+  const origin = originOf(sender.url || sender.tab?.url);
+  if (tabId === undefined || !(origin === PORTAL_ORIGIN || isMockOrigin(origin))) {
+    return { ok: false, state: null, error: "batch registration only runs on the Book Portal" };
   }
+  return serial(async () => {
+    const stored = await storedBatch();
+    if (expectVersion === null) {
+      if (stored) return { ok: false, state: stored, error: "a batch is already open" };
+    } else {
+      if (!stored || stored.version !== expectVersion || stored.origin !== origin) {
+        return { ok: false, state: stored, error: "the batch changed in another tab" };
+      }
+      if (stored.owner !== tabId) {
+        if (!takeover) return { ok: false, state: stored, error: "the batch is open in another tab" };
+        // A Submit the other tab let through is that tab's to confirm.
+        if (freshArmElsewhere(stored, tabId)) {
+          return { ok: false, state: stored, error: "the other tab is submitting a book" };
+        }
+      }
+    }
+    const next = { ...state, origin, owner: tabId, version: (stored?.version || 0) + 1 };
+    await chrome.storage.local.set({ [BATCH_KEY]: next });
+    return { ok: true, state: next };
+  });
+}
+
+// Remove the batch (Close by its tab, or Discard from another tab or site;
+// not while another tab's Submit is pending). Returns {ok, state}.
+async function batchRemove({ expectVersion }, sender) {
+  const tabId = sender.tab?.id;
+  return serial(async () => {
+    const stored = await storedBatch();
+    if (!stored) return { ok: true, state: null };
+    if (stored.version !== expectVersion || tabId === undefined || freshArmElsewhere(stored, tabId)) {
+      return { ok: false, state: stored };
+    }
+    await chrome.storage.local.remove(BATCH_KEY);
+    return { ok: true, state: null };
+  });
+}
+
+// Report one saved book registered to IBP, from the stored batch row (so the
+// title and revision are the ones that were submitted), by the tab that owns
+// the batch, to the server the batch was loaded from. Updates the row's
+// status: "registered", "changed" (IBP refused: edited or deleted meanwhile)
+// or "unrecorded" (not told; try again). Returns {ok, state, outcome}; ok
+// false (nothing sent) if the batch changed or isn't this tab's.
+async function batchReport({ expectVersion, key }, sender) {
+  const tabId = sender.tab?.id;
+  const server = await batchServer(sender.url || sender.tab?.url);
+  return serial(async () => {
+    const stored = await storedBatch();
+    const row = stored?.done?.[key];
+    if (!server || !stored || stored.version !== expectVersion || stored.owner !== tabId || !row ||
+        stored.origin !== originOf(sender.url || sender.tab?.url)) {
+      return { ok: false, state: stored };
+    }
+    let res;
+    if (stored.api !== server.api) {
+      res = { status: 0, detail: "this batch was loaded from another IBP server" };
+    } else {
+      const url = `${server.api}/requests/${encodeURIComponent(row.code)}/items/` +
+        `${encodeURIComponent(row.item_id)}/registrations`;
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ revision: row.revision }),
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+        });
+        res = { status: r.status, detail: r.ok ? "" : await errorDetail(r) };
+      } catch (e) {
+        res = { status: 0, detail: unreachable(e) };
+      }
+    }
+    const outcome = registrationOutcome(res);
+    const status = { registered: "registered", changed: "changed", retry: "unrecorded" }[outcome];
+    const message = outcome === "registered" ? "" : res.detail || `HTTP ${res.status}`;
+    const next = {
+      ...stored, version: stored.version + 1,
+      done: { ...stored.done, [key]: { ...row, status, message } },
+    };
+    await chrome.storage.local.set({ [BATCH_KEY]: next });
+    return { ok: true, state: next, outcome };
+  });
 }
 
 // Old package labels carry only the legacy request ID; ibp-backend maps it to
@@ -200,18 +290,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
     return true;
   }
-  if (msg?.type === "whoAmI") {
-    // The browser's id for the sender's tab: batch mode's owner (a page
-    // can't forge it, and a tab opened from another doesn't share it).
-    sendResponse({ tabId: sender.tab?.id ?? null });
-    return;
+  if (msg?.type === "batchGet") {
+    // The stored batch and the browser's id for the sender's tab (the
+    // batch's owner; a tab opened from another doesn't share it).
+    storedBatch().then((state) => sendResponse({ state, tabId: sender.tab?.id ?? null }));
+    return true;
+  }
+  if (msg?.type === "batchWrite") {
+    batchWrite(msg, sender).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "batchRemove") {
+    batchRemove(msg, sender).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "batchReport") {
+    batchReport(msg, sender).then(sendResponse);
+    return true;
   }
   if (msg?.type === "batchQueue") {
     batchQueue(senderUrl).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "batchRegister") {
-    batchRegister(msg, senderUrl).then(sendResponse);
     return true;
   }
 });

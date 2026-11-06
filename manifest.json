@@ -6,6 +6,7 @@
   "background": {
     "service_worker": "background.js",
     "scripts": [
+      "batch-core.js",
       "background.js"
     ]
   },

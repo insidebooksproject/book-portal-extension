@@ -11,8 +11,10 @@
 //    searchedSid, message, armed: {key, entry, at, prevId}|null, station}
 // origin and owner (the browser's tab id) bind it to the portal and tab
 // running it, and api to the IBP server it was loaded from: another tab or
-// site never resumes or reports it. Taking it over in another tab revokes
-// this one (storage.onChanged).
+// site never resumes or reports it. Only the worker writes it (background.js,
+// "The batch store"), one compare-and-swap at a time on its version; a write
+// or report this tab bases on an older version is refused and the tab stops
+// (as it does at once when storage.onChanged shows another owner).
 // done rows are the queue entry plus {status, message}; status is
 // "registered", "skipped", "changed" (saved on the portal but IBP refused to
 // mark it) or "unrecorded" (saved on the portal, IBP not told yet).
@@ -34,17 +36,28 @@
   // check it after each await and give up if it changed.
   let epoch = 0;
 
-  // Write the batch, unless another tab has taken it over meanwhile.
-  async function save() {
-    if (!state) return false;
-    const stored = (await chrome.storage.local.get(KEY))[KEY];
-    if (stored && stored.owner !== myTab) {
-      revoke(stored);
-      return false;
-    }
-    if (!state || state.owner !== myTab) return false;
-    await chrome.storage.local.set({ [KEY]: state });
-    return true;
+  // This tab's writes and reports run one after another, each based on the
+  // version the previous one returned.
+  let chain = Promise.resolve();
+  function queued(fn) {
+    const run = chain.then(fn);
+    chain = run.catch(() => null);
+    return run;
+  }
+
+  // Write the batch through the worker. False (and this tab stops) if
+  // another tab changed or took it over meanwhile.
+  function save() {
+    return queued(async () => {
+      if (!state || (state.version !== undefined && !mine())) return false;
+      const res = await send({ type: "batchWrite", expectVersion: state.version ?? null, state });
+      if (!res?.ok) {
+        revoke(res?.state ?? null);
+        return false;
+      }
+      Object.assign(state, { version: res.state.version, owner: res.state.owner, origin: res.state.origin });
+      return true;
+    });
   }
   const send = async (msg) => {
     try {
@@ -83,6 +96,9 @@
     ["start", "refill", "skip", "retry", "stop", "close", "takeover", "discard"].map((n) => [n, q(n)]),
   );
   let retryAction = null;
+  // The note the current book was filled with (e.g. why Submit was blocked),
+  // kept in front of the dialog's prompt.
+  let fillNote = "";
 
   function status(text, kind = "info") {
     statusEl.textContent = text;
@@ -127,6 +143,7 @@
     setValue(el.tdcj, normalizeTdcj(entry.tdcj_number) || "");
     headEl.textContent = `${position()}: ${describe(entry)}`;
     show("refill", "skip", "stop");
+    fillNote = note;
     status(note || "Searching for the inmate…", note ? "error" : "info");
     const result = await pressSearch(
       () => seq === fillSeq && state?.active && state.current && batchKey(state.current) === key,
@@ -140,8 +157,7 @@
     const stale = () => my !== epoch || !state?.active || !mine();
     setBusy(true);
     try {
-      await retryUnrecorded();
-      if (stale()) return;
+      if (!(await retryUnrecorded()) || stale()) return;
       status("Loading the next book from IBP…");
       const res = await send({ type: "batchQueue" });
       if (stale()) return;
@@ -167,8 +183,7 @@
         await finish();
         return;
       }
-      await save();
-      if (stale()) return;
+      if (!(await save()) || stale()) return;
       fill(state.current, note);
     } finally {
       setBusy(false);
@@ -176,30 +191,30 @@
   }
 
   // --- Reporting ----------------------------------------------------------
-  async function report(key) {
-    const row = state.done[key];
-    const res = await send({
-      type: "batchRegister", code: row.code, itemId: row.item_id, revision: row.revision, api: state.api,
+  // The worker reports the stored row (as submitted) and records the
+  // outcome: "registered", "changed" or "retry". Null if this tab no longer
+  // owns the batch (nothing was sent).
+  function report(key) {
+    return queued(async () => {
+      if (!mine()) return null;
+      const res = await send({ type: "batchReport", expectVersion: state.version, key });
+      if (!res?.ok) {
+        revoke(res?.state ?? null);
+        return null;
+      }
+      state.done[key] = res.state.done[key];
+      state.version = res.state.version;
+      return res.outcome;
     });
-    const outcome = registrationOutcome(res);
-    if (outcome === "registered") {
-      row.status = "registered";
-      row.message = "";
-    } else if (outcome === "changed") {
-      row.status = "changed";
-      row.message = res.detail || `HTTP ${res.status}`;
-    } else {
-      row.status = "unrecorded";
-      row.message = res.detail || res.error || "IBP server error";
-    }
-    await save();
-    return row.status;
   }
 
+  // False if the batch stopped being this tab's.
   async function retryUnrecorded() {
-    for (const [key, row] of Object.entries(state.done)) {
-      if (row.status === "unrecorded") await report(key);
+    for (const key of Object.keys(state?.done || {})) {
+      if (!mine()) return false;
+      if (state.done[key].status === "unrecorded" && (await report(key)) === null) return false;
     }
+    return mine();
   }
 
   // --- Ending -------------------------------------------------------------
@@ -244,12 +259,13 @@
     headEl.textContent = `Batch finished: ${s.registered.length} registered, ${s.skipped.length} skipped.`;
     retryAction = async () => {
       setBusy(true);
+      let still;
       try {
-        await retryUnrecorded();
+        still = await retryUnrecorded();
       } finally {
         setBusy(false);
       }
-      renderSummary();
+      if (still) renderSummary();
     };
     show(...(s.unrecorded.length ? ["retry", "close"] : ["close"]));
   }
@@ -261,18 +277,21 @@
     state.active = false;
     state.current = null;
     state.armed = null;
-    await save();
+    if (!(await save())) return;
     status("");
     renderSummary();
   }
 
   async function close() {
+    if (!mine()) return;
     epoch++;
-    if (state && batchSummary(state.done).unrecorded.length) {
+    const unrecorded = batchSummary(state.done).unrecorded.length;
+    const res = await queued(() => send({ type: "batchRemove", expectVersion: state.version }));
+    if (!res?.ok) return revoke(res?.state ?? null);
+    if (unrecorded) {
       status("Some saved books aren't recorded in IBP yet; they'll be offered again in the next batch.", "error");
     }
     state = null;
-    await chrome.storage.local.remove(KEY);
     summaryEl.replaceChildren();
     globalThis.IBPScan?.setHidden(false);
     probe();
@@ -293,8 +312,7 @@
   async function start() {
     epoch++;
     state = {
-      active: true, origin: location.origin, owner: myTab, api: "", done: {}, current: null,
-      searchedSid: null, message: "", armed: null, station: "",
+      active: true, api: "", done: {}, current: null, searchedSid: null, message: "", armed: null, station: "",
     };
     if (!(await save())) return; // another tab started one meanwhile
     panel.hidden = false;
@@ -313,7 +331,7 @@
     state.done[key] = { ...state.current, status: "skipped", message: state.message || "" };
     state.current = null;
     closeDialogs();
-    await save();
+    if (!(await save())) return;
     advance();
   });
   buttons.retry.addEventListener("click", () => !busy && retryAction?.());
@@ -331,7 +349,8 @@
       state.searchedSid = el.dialogSid?.textContent.trim() || null;
       save();
       const name = el.dialogName?.textContent.trim();
-      status(`Check the inmate${name ? ` (${name})` : ""}, then press Enter or click “Submit Shipment for Inmate”.`, "ok");
+      const prompt = `Check the inmate${name ? ` (${name})` : ""}, then press Enter or click “Submit Shipment for Inmate”.`;
+      status(fillNote ? `${fillNote} ${prompt}` : prompt, fillNote ? "error" : "ok");
     } else {
       state.searchedSid = null;
       save();
@@ -367,10 +386,20 @@
       letThrough = false;
       return;
     }
-    if (loaded && !(state?.active && mine())) return; // scan mode (or another tab's batch)
+    if (loaded && !state) return; // scan mode
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!loaded || !state.current || busy) return;
+    if (!loaded) return;
+    if (!(state.active && mine())) {
+      // A batch is open here but not run by this tab (taken over, or from
+      // another site), or its summary is showing: a save from this tab
+      // would never be reported.
+      closeDialogs();
+      status(mine() ? "Not submitted: close the batch summary first."
+        : "Not submitted: the batch is open in another tab. Continue it here or discard it first.", "error");
+      return;
+    }
+    if (!state.current || busy) return;
     const entry = state.current;
     const check = () => el.detail?.open ? checkBeforeSubmit({
       entry,
@@ -395,7 +424,7 @@
     const again = stored && my === epoch && state?.current === entry && mine()
       ? check() : { ok: false, reason: "the batch changed" };
     if (!again.ok) {
-      if (state) {
+      if (state && mine()) {
         state.armed = null;
         await save();
       }
@@ -430,28 +459,41 @@
     show(...(sameSite ? ["takeover", "discard"] : ["discard"]));
   }
 
+  // Takeover and Discard are refused by the worker while the other tab has
+  // a Submit pending (that tab must confirm it), or if the batch changed.
   buttons.takeover.addEventListener("click", async () => {
-    if (busy) return;
-    const stored = (await chrome.storage.local.get(KEY))[KEY];
-    if (!stored || stored.origin !== location.origin) return;
-    // A Submit the other tab let through is that tab's to confirm: wait for it.
-    if (stored.armed && Date.now() - stored.armed.at < ARM_TTL_MS && stored.armed.tab !== myTab) {
-      status("The other tab is submitting a book. Wait for its success page, then try again.", "error");
-      return;
-    }
+    if (busy || !state || mine() || state.origin !== location.origin) return;
+    setBusy(true);
+    const res = await queued(() => send({
+      type: "batchWrite", expectVersion: state.version, state: { ...state, armed: null }, takeover: true,
+    }));
+    setBusy(false);
+    if (!res?.ok) return refused(res);
     epoch++;
-    state = { ...stored, owner: myTab, armed: null };
-    await chrome.storage.local.set({ [KEY]: state });
+    state = res.state;
     resume();
   });
   buttons.discard.addEventListener("click", async () => {
-    if (busy || !state) return;
-    epoch++;
+    if (busy || !state || mine()) return;
+    setBusy(true);
+    const res = await queued(() => send({ type: "batchRemove", expectVersion: state.version }));
+    setBusy(false);
+    if (!res?.ok) return refused(res);
     state = null;
-    await chrome.storage.local.remove(KEY);
     globalThis.IBPScan?.setHidden(false);
     probe();
   });
+
+  function refused(res) {
+    state = res?.state ?? null;
+    if (!state) {
+      globalThis.IBPScan?.setHidden(false);
+      return probe();
+    }
+    showForeign();
+    status(res?.state?.armed ? "The other tab is submitting a book. Wait for its success page, then try again."
+      : "The batch changed in the other tab; try again.", "error");
+  }
 
   async function resume() {
     globalThis.IBPScan?.setHidden(true);
@@ -471,11 +513,12 @@
       })) {
         state.done[armed.key] = { ...armed.entry, status: "unrecorded", message: "" };
         state.current = null;
-        await save();
+        if (!(await save())) return;
         setBusy(true);
         status("Saved on the portal. Recording it in IBP…");
         const outcome = await report(armed.key);
         setBusy(false);
+        if (outcome === null) return;
         const row = state.done[armed.key];
         if (outcome === "changed") {
           note = `Saved on the portal, but IBP didn't mark “${row.title}” registered: ${row.message}.`;
@@ -493,7 +536,7 @@
           "shipment history: if it's there, Skip it here; if not, Submit again.";
       }
     }
-    await save();
+    if (!(await save())) return;
     if (state.current) fill(state.current, note);
     else advance();
   }
@@ -504,6 +547,7 @@
     epoch++;
     fillSeq++;
     setBusy(false);
+    closeDialogs();
     state = stored || null;
     summaryEl.replaceChildren();
     if (state) showForeign();
@@ -516,12 +560,19 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !(KEY in changes) || !loaded) return;
     const stored = changes[KEY].newValue;
-    if (mine() && (!stored || stored.owner !== myTab)) revoke(stored);
+    if (stored && stored.owner === myTab && stored.origin === location.origin) return; // this tab's own write
+    if (mine()) {
+      revoke(stored);
+    } else if (!busy && (state || stored)) {
+      // Watching another tab's batch: keep up with it (and let go when it closes).
+      revoke(stored);
+    }
   });
 
   (async () => {
-    myTab = (await send({ type: "whoAmI" }))?.tabId ?? null;
-    state = (await chrome.storage.local.get(KEY))[KEY] || null;
+    const got = await send({ type: "batchGet" });
+    myTab = got?.tabId ?? null;
+    state = got?.state ?? null;
     loaded = true;
     if (!state) return probe();
     panel.hidden = false;
