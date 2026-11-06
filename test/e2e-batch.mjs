@@ -60,12 +60,15 @@ try {
     await chrome.storage.local.set({ serverUrl: url });
     return [
       await chrome.runtime.sendMessage({ type: "batchQueue" }),
-      await chrome.runtime.sendMessage({ type: "batchRegister", code: "TEX-1234567-3", itemId: 1, revision: 0 }),
+      await chrome.runtime.sendMessage({ type: "batchWrite", expectVersion: null, state: { active: true, done: {} } }),
+      await chrome.runtime.sendMessage({ type: "batchReport", expectVersion: 1, key: "TEX-1234567-3#1" }),
     ];
   }, prodUrl);
   assert.equal(refused[0].ok, false);
   assert.match(refused[0].error, /only runs on the Book Portal/);
-  assert.equal(refused[1].status, 0);
+  assert.equal(refused[1].ok, false);
+  assert.match(refused[1].error, /only runs on the Book Portal/);
+  assert.equal(refused[2].ok, false);
   await opts.close();
 
   const page = await browser.newPage();
@@ -118,6 +121,12 @@ try {
   await tab2.$eval("#ibp-batch-takeover", (b) => b.click());
   await waitHead(tab2, /Book 1 of 6: Crime and Punishment/);
   await waitHead(page, /open in another tab/);
+  // The revoked tab's dialog is closed, and a Submit there is refused.
+  assert.equal(await page.$eval("#dialog_inmate_detail", (d) => d.open), false);
+  await page.evaluate(() => dialog_inmate_detail.showModal());
+  await click("button_submit_shipment_to_inmate");
+  await waitText("#ibp-batch-status", /Not submitted: the batch is open in another tab/);
+  assert.deepEqual(await api("/_mock/shipments"), []);
   await click("ibp-batch-takeover");
   await waitHead(page, /Book 1 of 6: Crime and Punishment/);
   await waitHead(tab2, /open in another tab/);
@@ -172,6 +181,14 @@ try {
   await click("button_submit_shipment_to_inmate");
   await new Promise((r) => setTimeout(r, 500));
   assert.match(page.url(), /shipment\.id=2$/, "still on the previous book's success page");
+  // While this tab's Submit is pending, another tab can't take the batch over.
+  const tab3 = await openFrom(`${mock}${entryPath}`);
+  await waitHead(tab3, /open in another tab/);
+  await tab3.$eval("#ibp-batch-takeover", (b) => b.click());
+  await tab3.waitForFunction(() => /other tab is submitting/.test(document.getElementById("ibp-batch-status").textContent),
+    { timeout: 10000, polling: 100 });
+  await tab3.close();
+  await page.bringToFront();
   await page.reload();
   await waitText("#ibp-batch-status", /changed before the portal confirmed/);
   assert.match(await head(), /Book 3 of 6: Dune/);
