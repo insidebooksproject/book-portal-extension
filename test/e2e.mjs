@@ -16,9 +16,19 @@ const browser = await puppeteer.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
   enableExtensions: [ext], args: ["--no-first-run"],
 });
+// Open the portal only once the extension is installed (its service worker
+// is up); a page loaded earlier can miss its content script and CSS.
+const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
 const page = await browser.newPage();
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+// The SID # field (and its label) is hidden and left out of the legend.
+await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
+assert.deepEqual(await page.evaluate(() => ({
+  sid: getComputedStyle(document.getElementById("sid")).display,
+  label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
+  legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
+})), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
@@ -76,7 +86,6 @@ await page.waitForFunction(() => document.getElementById("dialog_inmate_detail")
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
-const worker = await browser.waitForTarget((t) => t.type() === "service_worker");
 const extId = new URL(worker.url()).host;
 const opts = await browser.newPage();
 await opts.goto(`chrome-extension://${extId}/options.html`);
