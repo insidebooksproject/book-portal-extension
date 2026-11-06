@@ -28,7 +28,10 @@
       ],
       "js": [
         "scan.js",
-        "content.js"
+        "portal.js",
+        "batch-core.js",
+        "content.js",
+        "batch.js"
       ],
       "css": [
         "content.css"

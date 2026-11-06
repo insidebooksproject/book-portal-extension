@@ -37,3 +37,36 @@ label[for="sid"],
 dt:has(+ #inmateSID) {
   display: none !important;
 }
+
+/* Batch registration (batch.js). */
+#ibp-batch-panel {
+  margin: 0 0 1em;
+  padding: 0.75em 1em;
+  border: 2px solid #6b3fa0;
+  border-radius: 6px;
+  background: #f4effa;
+  font-size: 1rem;
+}
+#ibp-batch-head {
+  font-weight: bold;
+}
+#ibp-batch-status {
+  margin: 0.5em 0;
+  min-height: 1.2em;
+}
+#ibp-batch-status[data-kind="ok"] { color: #155724; }
+#ibp-batch-status[data-kind="error"] { color: #a12020; font-weight: bold; }
+#ibp-batch-buttons button {
+  margin-right: 0.5em;
+}
+#ibp-batch-panel [hidden],
+#ibp-batch-panel[hidden],
+#ibp-scan-panel[hidden] {
+  display: none !important;
+}
+#ibp-batch-summary h4 {
+  margin: 0.75em 0 0.25em;
+}
+#ibp-batch-summary ul {
+  margin: 0.25em 0;
+}
