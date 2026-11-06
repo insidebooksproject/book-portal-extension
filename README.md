@@ -19,7 +19,7 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   is taken as an old label when it arrives as a scanner burst, or when it's
   typed and in 264807–270049 (the IDs on packages from the six months before
   the cutover; no TDCJ inmate numbered in that range had a package then). The
-  extension asks the IBP server (`http://ibp-server.local/api/inmates/by-request/<id>`,
+  extension asks the IBP server (`http://ibp-server.local/api/requests/legacy/<id>/inmate`,
   so the computer must be on the IBP LAN) for that request's inmate and fills
   in the TDCJ #. Federal or tossed requests, unknown IDs, or no server give an
   error asking for the TDCJ # by hand. A number typed with leading zeros
@@ -30,6 +30,41 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.
+
+## Batch registration
+
+Books recorded at IBP's packing station (ibp-frontend `/packages`) are
+registered here in a batch, after packing and QC are done for the day. When
+the IBP server answers, the Add New Shipment page shows a purple panel:
+"IBP: N books not registered yet" and **Register books from IBP**.
+
+- The batch loads `GET /api/registration-queue` (every Texas book not
+  registered yet) and, for each book, fills title, author, TDCJ #, vendor and
+  date and presses **Search Inmate**. The scan box is hidden meanwhile.
+- The volunteer checks the inmate and clicks **Submit Shipment for Inmate**
+  (or presses Enter). The extension lets the click through only if the form
+  still holds the book's title, author and TDCJ #, and the dialog shows the
+  book's TDCJ # and the SID its own search found; otherwise it blocks the
+  click and refills the form.
+- When the portal's "Submission successful" page appears, the book is
+  reported registered (`POST /api/requests/<code>/items/<id>/registrations`
+  with the item revision the form was filled from) and the next book is
+  filled. If the book was edited or deleted in IBP meanwhile, IBP refuses
+  and the batch says so; if the server can't be reached, it's retried.
+- **Skip** (inmate not found, a portal rejection, a wrong book) moves on and
+  changes nothing; the book comes back in the next batch. **Refill and search
+  again** redoes the current book. **Stop batch** ends early.
+- The end shows what was registered and skipped (with the portal's message),
+  linking each package's station page.
+- Submit reloads the page, so the batch is kept in `chrome.storage.local`;
+  a reload or crash resumes it. Use one portal tab for a batch.
+- Batch messages go to the configured IBP server only from the real portal
+  (`https://bookportal.tdcj.texas.gov`, checked from the message's sender).
+  The mock portal gets its own `/api`, so a demo can never mark real books.
+
+Needs ibp-backend 1.0.7 or later (the queue, registrations, and the
+`/requests/legacy/…` old-label lookup this version uses), so release the
+extension after that backend is deployed.
 
 ## Install
 
@@ -86,8 +121,10 @@ the extension relies on, but none of TDCJ's branding, made-up inmates only
 (any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
 the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
 confidence level, e.g. `9780451524935` is low; other ISBNs come from Open
-Library), and in-memory shipments (max 200; **Reset demo**
-clears them; a restart wipes them). Only ISBNs the mock doesn't know leave
+Library), a stand-in IBP registration queue for batch mode (five demo books,
+one for the "not found" inmate and one whose title has `<>`, which the mock
+portal refuses), and in-memory shipments (max 200; **Reset demo**
+clears them and the queue; a restart wipes them). Only ISBNs the mock doesn't know leave
 it (to Open Library).
 
 - Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
@@ -102,13 +139,15 @@ If the real portal's page changes, update the mock to match.
 
 ## Development
 
-`npm test` runs the ISBN/TDCJ parsing tests. `npm install && npm run e2e`
-starts the mock portal and drives the extension through a whole shipment in
-headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`). After editing,
+`npm test` runs the ISBN/TDCJ parsing and batch-check tests. `npm install &&
+npm run e2e` starts the mock portal and drives the extension through a whole
+shipment, then a batch (registered, not-found, rejected, cancelled, skipped
+and edited books, blocked submits, a reload), in headless Chromium (needs
+`/usr/bin/chromium` or `$CHROMIUM`). After editing,
 press reload on the extension's card in `chrome://extensions` and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs
 `searchType`/`searchValue` to `searchInmate` and opens `#dialog_inmate_detail`;
 Submit copies the fields into hidden inputs and posts `submitShipmentEntry.action`.
-If the portal changes those element IDs, `content.js` stops working (it quietly
-does nothing if `#bookTitle` etc. are missing).
+If the portal changes those element IDs, the extension stops working (it quietly
+does nothing if `#bookTitle` etc. are missing). The IDs are in `portal.js`.
