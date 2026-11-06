@@ -57,7 +57,9 @@ the IBP server answers, the Add New Shipment page shows a purple panel:
 - The end shows what was registered and skipped (with the portal's message),
   linking each package's station page.
 - Submit reloads the page, so the batch is kept in `chrome.storage.local`;
-  a reload resumes it. It belongs to the tab (the browser's tab id) and site
+  a reload resumes it. Only the background worker writes it, one
+  compare-and-swap at a time, and it sends the registration reports itself
+  from the stored rows. It belongs to the tab (the browser's tab id) and site
   it was started in and the IBP server it was loaded from: another tab
   offers **Continue it here** (which stops it in the first tab at once, and
   waits while that tab is submitting), another site only **Discard it**, and
