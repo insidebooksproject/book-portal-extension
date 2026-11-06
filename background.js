@@ -200,6 +200,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
     return true;
   }
+  if (msg?.type === "whoAmI") {
+    // The browser's id for the sender's tab: batch mode's owner (a page
+    // can't forge it, and a tab opened from another doesn't share it).
+    sendResponse({ tabId: sender.tab?.id ?? null });
+    return;
+  }
   if (msg?.type === "batchQueue") {
     batchQueue(senderUrl).then(sendResponse);
     return true;

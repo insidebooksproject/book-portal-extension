@@ -9,9 +9,10 @@
 // ("ibpBatch"):
 //   {active, origin, owner, api, done: {key: row}, current: entry|null,
 //    searchedSid, message, armed: {key, entry, at, prevId}|null, station}
-// origin and owner (a per-tab token in sessionStorage) bind it to the portal
-// and tab it was started in, and api to the IBP server it was loaded from:
-// another tab or site never resumes or reports it.
+// origin and owner (the browser's tab id) bind it to the portal and tab
+// running it, and api to the IBP server it was loaded from: another tab or
+// site never resumes or reports it. Taking it over in another tab revokes
+// this one (storage.onChanged).
 // done rows are the queue entry plus {status, message}; status is
 // "registered", "skipped", "changed" (saved on the portal but IBP refused to
 // mark it) or "unrecorded" (saved on the portal, IBP not told yet).
@@ -20,17 +21,9 @@
   if (!IBPPortal) return;
   const { el, setValue, pressSearch, DISABLED_HELP } = IBPPortal;
   const KEY = "ibpBatch";
-  const TAB_KEY = "ibpBatchTab";
-  let tabToken;
-  try {
-    tabToken = sessionStorage.getItem(TAB_KEY);
-    if (!tabToken) {
-      tabToken = crypto.randomUUID();
-      sessionStorage.setItem(TAB_KEY, tabToken);
-    }
-  } catch (_) {
-    tabToken = crypto.randomUUID(); // no sessionStorage: this page load only
-  }
+  // This tab's id, from the worker (set at start-up). The stored batch's
+  // owner is the tab that runs it.
+  let myTab = null;
 
   let state = null;
   let loaded = false;
@@ -41,7 +34,18 @@
   // check it after each await and give up if it changed.
   let epoch = 0;
 
-  const save = () => chrome.storage.local.set({ [KEY]: state });
+  // Write the batch, unless another tab has taken it over meanwhile.
+  async function save() {
+    if (!state) return false;
+    const stored = (await chrome.storage.local.get(KEY))[KEY];
+    if (stored && stored.owner !== myTab) {
+      revoke(stored);
+      return false;
+    }
+    if (!state || state.owner !== myTab) return false;
+    await chrome.storage.local.set({ [KEY]: state });
+    return true;
+  }
   const send = async (msg) => {
     try {
       return await chrome.runtime.sendMessage(msg);
@@ -110,10 +114,13 @@
   // --- Filling ------------------------------------------------------------
   async function fill(entry, note = "") {
     const seq = ++fillSeq;
+    const my = epoch;
     const key = batchKey(entry);
     closeDialogs();
     state.searchedSid = null;
     await save();
+    if (seq !== fillSeq || my !== epoch || !mine() || !state.active || !state.current ||
+      batchKey(state.current) !== key) return;
     setValue(el.title, entry.title);
     setValue(el.author, entry.author || "");
     setValue(el.sid, ""); // the portal searches by SID if it's filled
@@ -130,7 +137,7 @@
   // `note`: something to tell the volunteer about the book before this one.
   async function advance(note = "") {
     const my = epoch;
-    const stale = () => my !== epoch || !state?.active;
+    const stale = () => my !== epoch || !state?.active || !mine();
     setBusy(true);
     try {
       await retryUnrecorded();
@@ -273,6 +280,7 @@
 
   // --- Idle: offer a batch when the IBP server answers ---------------------
   async function probe() {
+    if (myTab === null) return; // no tab id: batch mode can't tell its tab apart
     const res = await send({ type: "batchQueue" });
     if (!res?.ok || state?.active) return; // other users of the extension see scan mode only
     panel.hidden = false;
@@ -285,10 +293,10 @@
   async function start() {
     epoch++;
     state = {
-      active: true, origin: location.origin, owner: tabToken, api: "", done: {}, current: null,
+      active: true, origin: location.origin, owner: myTab, api: "", done: {}, current: null,
       searchedSid: null, message: "", armed: null, station: "",
     };
-    await save();
+    if (!(await save())) return; // another tab started one meanwhile
     panel.hidden = false;
     summaryEl.replaceChildren();
     globalThis.IBPScan?.setHidden(true);
@@ -378,13 +386,14 @@
     setBusy(true);
     const my = epoch;
     state.armed = {
-      key: batchKey(entry), entry, at: Date.now(),
+      key: batchKey(entry), entry, at: Date.now(), tab: myTab,
       prevId: confirmationId(location.href, el.confirmation?.textContent),
     };
-    await save();
+    const stored = await save();
     // The page could change while storage was written: check again, then
     // click in the same task so nothing can change in between.
-    const again = my === epoch && state?.current === entry ? check() : { ok: false, reason: "the batch changed" };
+    const again = stored && my === epoch && state?.current === entry && mine()
+      ? check() : { ok: false, reason: "the batch changed" };
     if (!again.ok) {
       if (state) {
         state.armed = null;
@@ -406,7 +415,7 @@
   // --- Start up -----------------------------------------------------------
   // Is the stored batch this tab's, on this site?
   function mine() {
-    return Boolean(state && state.origin === location.origin && state.owner === tabToken);
+    return Boolean(state && myTab !== null && state.origin === location.origin && state.owner === myTab);
   }
 
   // A batch from another tab or site: leave it alone, but let the volunteer
@@ -422,11 +431,17 @@
   }
 
   buttons.takeover.addEventListener("click", async () => {
-    if (busy || !state || state.origin !== location.origin) return;
+    if (busy) return;
+    const stored = (await chrome.storage.local.get(KEY))[KEY];
+    if (!stored || stored.origin !== location.origin) return;
+    // A Submit the other tab let through is that tab's to confirm: wait for it.
+    if (stored.armed && Date.now() - stored.armed.at < ARM_TTL_MS && stored.armed.tab !== myTab) {
+      status("The other tab is submitting a book. Wait for its success page, then try again.", "error");
+      return;
+    }
     epoch++;
-    state.owner = tabToken;
-    state.armed = null; // a Submit in the other tab is that tab's to confirm
-    await save();
+    state = { ...stored, owner: myTab, armed: null };
+    await chrome.storage.local.set({ [KEY]: state });
     resume();
   });
   buttons.discard.addEventListener("click", async () => {
@@ -440,15 +455,19 @@
 
   async function resume() {
     globalThis.IBPScan?.setHidden(true);
+    panel.hidden = false;
+    status("");
     if (!state.active) return renderSummary();
     const armed = state.armed;
     state.armed = null;
     let note = "";
     if (armed) {
       const text = el.confirmation?.textContent.trim() || "";
-      const navType = performance.getEntriesByType("navigation")[0]?.type;
-      if (submissionConfirmed({
-        armed, text, id: confirmationId(location.href, text), navType, now: Date.now(),
+      const nav = performance.getEntriesByType("navigation")[0];
+      const navType = nav?.type;
+      if (armed.tab === myTab && submissionConfirmed({
+        armed, text, id: confirmationId(location.href, text), navType, redirectCount: nav?.redirectCount ?? 0,
+        kept: IBPPortal.loadedWith, now: Date.now(),
       })) {
         state.done[armed.key] = { ...armed.entry, status: "unrecorded", message: "" };
         state.current = null;
@@ -470,7 +489,7 @@
         state.message = text; // the portal refused it: show its message
         note = `The portal said: ${text}`;
       } else {
-        note = "The page reloaded before the portal confirmed this book. Check the portal's " +
+        note = "The page changed before the portal confirmed this book. Check the portal's " +
           "shipment history: if it's there, Skip it here; if not, Submit again.";
       }
     }
@@ -479,7 +498,29 @@
     else advance();
   }
 
+  // Another tab took the batch over (or it was discarded or closed there):
+  // stop here at once.
+  function revoke(stored) {
+    epoch++;
+    fillSeq++;
+    setBusy(false);
+    state = stored || null;
+    summaryEl.replaceChildren();
+    if (state) showForeign();
+    else {
+      globalThis.IBPScan?.setHidden(false);
+      probe();
+    }
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !(KEY in changes) || !loaded) return;
+    const stored = changes[KEY].newValue;
+    if (mine() && (!stored || stored.owner !== myTab)) revoke(stored);
+  });
+
   (async () => {
+    myTab = (await send({ type: "whoAmI" }))?.tabId ?? null;
     state = (await chrome.storage.local.get(KEY))[KEY] || null;
     loaded = true;
     if (!state) return probe();

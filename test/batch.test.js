@@ -83,16 +83,22 @@ test("confirmation id from the redirect URL or the message", () => {
   assert.equal(confirmationId("not a url", undefined), null);
 });
 
-test("only a fresh success page after the Submit confirms it", () => {
-  const armed = { at: 1000, prevId: "41" };
-  const ok = { armed, text: "Submission successful.  Confirmation #: 42", id: "42", navType: "navigate", now: 2000 };
+test("only the portal's redirect after the Submit, for this book, confirms it", () => {
+  const armed = { at: 1000, prevId: "41", entry };
+  const ok = {
+    armed, text: "Submission successful.  Confirmation #: 42", id: "42", navType: "navigate", redirectCount: 1,
+    kept: { title: "Dune", author: "Frank Herbert" }, now: 2000,
+  };
   assert.ok(submissionConfirmed(ok));
   assert.ok(!submissionConfirmed({ ...ok, navType: "reload" }), "a reload of a success page");
   assert.ok(!submissionConfirmed({ ...ok, navType: "back_forward" }));
+  assert.ok(!submissionConfirmed({ ...ok, redirectCount: 0 }), "a link or typed URL to a confirmation page");
+  assert.ok(!submissionConfirmed({ ...ok, kept: { title: "Emma", author: "Jane Austen" } }), "another book's confirmation");
+  assert.ok(!submissionConfirmed({ ...ok, kept: { title: "Dune", author: "" } }));
   assert.ok(!submissionConfirmed({ ...ok, id: "41" }), "the success page the Submit was clicked on");
   assert.ok(!submissionConfirmed({ ...ok, id: null }));
   assert.ok(!submissionConfirmed({ ...ok, text: "Shipment NOT saved" }));
   assert.ok(!submissionConfirmed({ ...ok, now: 1000 + ARM_TTL_MS }), "too long after the Submit");
   assert.ok(!submissionConfirmed({ ...ok, armed: null }));
-  assert.ok(submissionConfirmed({ ...ok, armed: { at: 1000, prevId: null } }), "first save of the session");
+  assert.ok(submissionConfirmed({ ...ok, armed: { ...armed, prevId: null } }), "first save of the session");
 });

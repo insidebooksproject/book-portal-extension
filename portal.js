@@ -26,6 +26,9 @@ const IBPPortal = (() => {
     confirmation: $("div_shipment_confirmation_message"),
   };
   if (!el.title || !el.author || !el.vendor || !el.tdcj || !el.search) return null;
+  // What the page loaded with, before scan mode clears the book after a
+  // save: the portal keeps the submitted title and author on its success page.
+  const loadedWith = { title: el.title.value, author: el.author.value };
 
   // Set a value so the page's own listeners see it.
   function setValue(node, value) {
@@ -67,5 +70,5 @@ const IBPPortal = (() => {
   const DISABLED_HELP = "The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
     "at least 3 characters, and vendor and date must be set.";
 
-  return { el, MAXLEN, setValue, setDefaults, pressSearch, DISABLED_HELP };
+  return { el, MAXLEN, setValue, setDefaults, pressSearch, DISABLED_HELP, loadedWith };
 })();

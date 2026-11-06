@@ -76,15 +76,19 @@ function confirmationId(url, text) {
   return (text || "").match(/Confirmation #:\s*(\d+)/i)?.[1] || null;
 }
 
-// Did this page load come from the Submit the batch let through? Only a
-// fresh navigation (the portal's post-submit redirect, not a reload or Back)
-// showing success with a confirmation id other than the one on the page the
-// Submit was clicked on. Anything else is unconfirmed: a reload of an older
-// success page must not register the book whose save it cancelled.
-function submissionConfirmed({ armed, text, id, navType, now }) {
+// Did this page load come from the Submit the batch let through? Only the
+// portal's post-submit redirect (a navigation that was redirected, not a
+// reload, Back, or a link or typed URL to some confirmation page), showing
+// success with a confirmation id other than the one on the page the Submit
+// was clicked on, and with the submitted book's title and author still in
+// the form (the portal keeps them after a save). Anything else is
+// unconfirmed: an older success page must not register a book whose save
+// never happened.
+function submissionConfirmed({ armed, text, id, navType, redirectCount, kept, now }) {
   return Boolean(
-    armed && now - armed.at < ARM_TTL_MS && navType === "navigate" && portalSaved(text) && id &&
-    id !== armed.prevId,
+    armed && now - armed.at < ARM_TTL_MS && navType === "navigate" && redirectCount > 0 &&
+    portalSaved(text) && id && id !== armed.prevId &&
+    sameText(kept?.title, armed.entry?.title) && sameText(kept?.author, armed.entry?.author),
   );
 }
 // A Submit let through more than this long ago doesn't count for a success page.
