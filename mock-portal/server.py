@@ -13,6 +13,7 @@ import argparse
 import html
 import itertools
 import json
+import time
 import os
 import urllib.parse
 import urllib.request
@@ -86,7 +87,7 @@ def find_inmate(search_type: str, value: str):
     return None
 
 
-# Stand-in for ibp-backend's GET /api/inmates/by-request/{id}, which maps an
+# Stand-in for ibp-backend's GET /api/requests/legacy/{id}/inmate, which maps an
 # old package label's request ID to its inmate. IDs up to 270049 exist, except
 # ones ending in 000 (not found); ...999 is a federal inmate and ...998 a
 # tossed request, to show those errors.
@@ -122,6 +123,52 @@ def book_lookup(isbn: str):
         source, confidence = "openlibrary", None
     return {"isbn": isbn, "title": title, "author": author or None,
             "source": source, "confidence": confidence}
+
+
+# Stand-in for ibp-backend's registration queue (GET /api/registration-queue)
+# and POST /api/requests/{code}/items/{item_id}/registrations, for batch mode.
+# A few demo books, reset with the demo; one is for inmate 00000000 (not found
+# on the portal) and one has a title the mock portal rejects.
+def demo_queue() -> list[dict]:
+    books = [
+        ("TEX-01234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
+        ("TEX-01234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
+        ("TEX-00000000-1", 3, "Meditations", "Marcus Aurelius", NOT_FOUND),
+        ("TEX-02345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
+        ("TEX-00123456-2", 5, "1984", "George Orwell", "00123456"),
+    ]
+    return [{"code": c, "item_id": i, "revision": 0, "title": t, "author": a,
+             "tdcj_number": n, "registered": False} for c, i, t, a, n in books]
+
+
+QUEUE: list[dict] = demo_queue()
+REGISTRATIONS: list[dict] = []
+# Test hook: when set, the stand-in IBP API answers with a redirect here.
+REDIRECT_TO: list[str] = []
+# Test hook: how many coming submits to drop (204, nothing saved, the page stays).
+DROP_SUBMITS = [0]
+# Test hook: seconds to hold each registration report.
+REPORT_DELAY = [0.0]
+MAX_QUEUE = 50
+
+
+def queue_entry(entry: dict) -> dict:
+    return {k: v for k, v in entry.items() if k != "registered"}
+
+
+def register(code: str, item_id: str, revision) -> tuple[int, dict]:
+    entry = next((e for e in QUEUE if e["code"] == code and str(e["item_id"]) == item_id), None)
+    if entry is None:
+        return 404, {"detail": "Package item not found."}
+    if entry["registered"]:
+        return 409, {"detail": "The book is already registered."}
+    if revision != entry["revision"]:
+        return 409, {"detail": "The book was changed since the form was filled."}
+    entry["registered"] = True
+    REGISTRATIONS.append(queue_entry(entry))
+    del REGISTRATIONS[:-MAX_QUEUE]
+    print(f"mock registration: {REGISTRATIONS[-1]}", flush=True)
+    return 201, queue_entry(entry)
 
 
 def legacy_request(request_id: int):
@@ -174,9 +221,15 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
       on book sites (ISBNdb, Open Library, Google Books, the Library of Congress) and
       uses Anthropic's Claude to merge their answers. If that server can't be reached,
       the ISBN is sent to Open Library (openlibrary.org) directly.</li>
-  <li>Inmate numbers and names are never sent anywhere by the extension; they stay in
-      the Book Portal page, which the volunteer submits themselves.</li>
-  <li>The extension stores nothing in the browser and collects no analytics.</li>
+  <li>For an old package label, it sends the label's request number to that same
+      server to find the inmate it was for.</li>
+  <li>Batch registration loads the books Inside Books Project has recorded (title,
+      author, TDCJ number and IBP package code) from that same server, and tells it
+      which ones the volunteer submitted. It keeps the batch in progress in the
+      browser's extension storage until the batch is closed.</li>
+  <li>Nothing is sent to anyone other than Inside Books Project's own server, Open
+      Library (ISBNs only), and the Book Portal page itself, which the volunteer
+      submits. The extension collects no analytics.</li>
 </ul>
 <p>Questions: Inside Books Project, Austin, Texas.</p>
 """
@@ -282,6 +335,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def redirect_to(self, to: str):
+        self.send_response(307)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def redirect(self, to: str):
         self.send_response(303)
         self.send_header("Location", to)
@@ -303,6 +362,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(entry())
         if path == BASE + "reset.action":
             SHIPMENTS.clear()
+            QUEUE[:] = demo_queue()
+            REGISTRATIONS.clear()
             return self.redirect(BASE + "dashboard.action")
         if path in ("/privacy", "/privacy.html"):
             return self.send(page("IBP Book Portal Scanner privacy", PRIVACY))
@@ -320,8 +381,23 @@ class Handler(BaseHTTPRequestHandler):
             if found:
                 return self.send(json.dumps(found).encode(), "application/json")
             return self.send(b'{"detail": "Book not found."}', "application/json", 404)
-        if path.startswith("/api/inmates/by-request/"):
-            rid = path.rsplit("/", 1)[1]
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path == "/api/_mock/shipments":
+            return self.send(json.dumps(SHIPMENTS).encode(), "application/json")
+        if path == "/api/registration-queue":
+            body = [queue_entry(e) for e in QUEUE if not e["registered"]]
+            return self.send(json.dumps(body).encode(), "application/json")
+        if path == "/api/_mock/registrations":
+            return self.send(json.dumps(REGISTRATIONS).encode(), "application/json")
+        if path.startswith("/packages/"):
+            code = urllib.parse.unquote(path.rsplit("/", 1)[1])
+            return self.send(page("IBP package", f"<h1>{html.escape(code)}</h1>"
+                                  "<p>Mock: IBP's packing-station page for this package would open here.</p>"))
+        # The old path too, as ibp-backend keeps it for extension 0.5.1.
+        legacy = path.startswith("/api/requests/legacy/") and path.endswith("/inmate")
+        if legacy or path.startswith("/api/inmates/by-request/"):
+            rid = path.split("/")[-2 if legacy else -1]
             found = legacy_request(int(rid)) if rid.isdigit() else None
             if found:
                 return self.send(json.dumps(found).encode(), "application/json")
@@ -347,8 +423,52 @@ class Handler(BaseHTTPRequestHandler):
             }
         return {k: v[0] for k, v in urllib.parse.parse_qs(raw.decode()).items()}
 
+    def json_body(self):
+        length = min(int(self.headers.get("Content-Length") or 0), 64 * 1024)
+        try:
+            return json.loads(self.rfile.read(length) or b"null")
+        except ValueError:
+            return None
+
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
+        parts = path.split("/")
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path == "/api/_mock/delay":
+            REPORT_DELAY[0] = float((self.json_body() or {}).get("seconds") or 0)
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/drop-submit":
+            DROP_SUBMITS[0] += 1
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/redirect":
+            body = self.json_body() or {}
+            REDIRECT_TO[:] = [body["to"]] if body.get("to") else []
+            return self.send(b"{}", "application/json")
+        # /api/requests/{code}/items/{item_id}/registrations
+        if len(parts) == 7 and parts[1:3] == ["api", "requests"] and parts[4] == "items" \
+                and parts[6] == "registrations":
+            body = self.json_body()
+            revision = body.get("revision") if isinstance(body, dict) else None
+            if REPORT_DELAY[0]:
+                time.sleep(min(REPORT_DELAY[0], 10))
+            status, data = register(urllib.parse.unquote(parts[3]), parts[5], revision)
+            return self.send(json.dumps(data).encode(), "application/json", status)
+        # Test hooks: replace the queue, or change a book (bumping its revision).
+        if path == "/api/_mock/queue":
+            body = self.json_body()
+            if not isinstance(body, list):
+                return self.send(b'{"detail": "expected a list"}', "application/json", 422)
+            QUEUE[:] = [{"revision": 0, **e, "registered": False} for e in body[:MAX_QUEUE]]
+            REGISTRATIONS.clear()
+            return self.send(b"[]", "application/json")
+        if path == "/api/_mock/edit":
+            body = self.json_body() or {}
+            for e in QUEUE:
+                if e["code"] == body.get("code") and e["item_id"] == body.get("item_id"):
+                    e.update({k: body[k] for k in ("title", "author") if k in body})
+                    e["revision"] += 1
+            return self.send(b"{}", "application/json")
         if path == BASE + "searchInmate":
             f = self.form()
             inmate = find_inmate(f.get("searchType", ""), f.get("searchValue", ""))
@@ -361,12 +481,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(data).encode(), "application/json")
         if path == BASE + "submitShipmentEntry.action":
             f = self.form()
+            if DROP_SUBMITS[0]:
+                DROP_SUBMITS[0] -= 1
+                self.send_response(204)
+                self.end_headers()
+                return
             inmate = find_inmate("sid", f.get("sid", ""))
             if not inmate or not f.get("title"):
                 return self.send(entry("Shipment NOT saved: missing title or inmate."))
+            # Which characters the real portal refuses is unknown; the mock
+            # refuses angle brackets to show a rejection.
+            if any(c in f["title"] + f.get("author", "") for c in "<>"):
+                return self.send(entry("Shipment NOT saved: the title or author has characters that aren't allowed."))
             SHIPMENTS.append({
                 "id": next(SHIPMENT_IDS),
                 "name": inmate["name"],
+                "sid": inmate["sid"],
                 "title": f["title"],
                 "author": f.get("author", ""),
                 "vendor": f.get("vendor", ""),
