@@ -57,10 +57,18 @@ the IBP server answers, the Add New Shipment page shows a purple panel:
 - The end shows what was registered and skipped (with the portal's message),
   linking each package's station page.
 - Submit reloads the page, so the batch is kept in `chrome.storage.local`;
-  a reload or crash resumes it. Use one portal tab for a batch.
+  a reload resumes it. It belongs to the tab and site it was started in and
+  the IBP server it was loaded from: another tab offers **Continue it here**,
+  another site only **Discard it**, and reports for another server are
+  refused.
+- A book counts as saved only on a fresh "Submission successful" page with
+  a new confirmation number after its Submit. A reload or Back to an older
+  success page doesn't count; the batch asks the volunteer to check the
+  portal's shipment history instead.
 - Batch messages go to the configured IBP server only from the real portal
-  (`https://bookportal.tdcj.texas.gov`, checked from the message's sender).
-  The mock portal gets its own `/api`, so a demo can never mark real books.
+  (`https://bookportal.tdcj.texas.gov`, checked from the message's sender),
+  and never follow redirects. The mock portal gets its own `/api`, so a demo
+  can never mark real books.
 
 Needs ibp-backend 1.0.7 or later (the queue, registrations, and the
 `/requests/legacy/…` old-label lookup this version uses), so release the
