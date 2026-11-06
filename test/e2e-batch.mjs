@@ -11,6 +11,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.env.E2E_BATCH_PORT) || 18138;
 const mock = `http://localhost:${port}`;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: ["ignore", "ignore", "inherit"] });
+// A second mock portal: another site, for a batch left open elsewhere.
+const otherPort = port + 2;
+const other = spawn("python3", [root + "mock-portal/server.py", "--port", String(otherPort)], { stdio: ["ignore", "ignore", "inherit"] });
 
 // A stand-in for the production IBP server (the configured server URL). The
 // mock portal is a demo origin, so batch mode must never talk to it.
@@ -36,6 +39,7 @@ try {
   await api("/_mock/queue", [
     book("TEX-1234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
     book("TEX-1234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
+    book("TEX-1234567-4", 6, "Dune", "Frank Herbert", "01234567"),
     book("TEX-0-1", 3, "Meditations", "Marcus Aurelius", "00000000"),
     book("TEX-2345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
     book("TEX-123456-2", 5, "Nineteen Eighty-Four", "George Orwell", "00123456"),
@@ -76,17 +80,31 @@ try {
   const click = (id) => page.$eval(`#${id}`, (b) => b.click());
 
   await page.goto(`${mock}/BookPortal/protected/startShipmentEntry.action`);
-  await waitText("#ibp-batch-head", /IBP: 5 books not registered yet/);
+  await waitText("#ibp-batch-head", /IBP: 6 books not registered yet/);
   assert.ok(await visible("ibp-scan-panel"), "scan mode stays available until a batch starts");
 
   // 1. Start; the first book is filled and searched.
   await click("ibp-batch-start");
   await waitDialog();
   assert.ok(!(await visible("ibp-scan-panel")), "scan box hidden during a batch");
-  assert.match(await head(), /Book 1 of 5: Crime and Punishment by Fyodor Dostoyevsky, TDCJ # 01234567/);
+  assert.match(await head(), /Book 1 of 6: Crime and Punishment by Fyodor Dostoyevsky, TDCJ # 01234567/);
   assert.deepEqual(await fields(), { title: "Crime and Punishment", author: "Fyodor Dostoyevsky", tdcj: "01234567" });
   assert.equal(await page.$eval("#bookVendor", (e) => e.value), "Inside Book Project");
   await waitText("#ibp-batch-status", /Check the inmate \(DOE, JOHN\)/);
+
+  // The batch belongs to this tab and site: another tab offers to take it
+  // over, another site only to discard it, and neither touches it.
+  for (const [url, re] of [[mock, /open in another tab/], [`http://localhost:${otherPort}`, /A batch from http:\/\/localhost:\d+ is still open/]]) {
+    const p2 = await browser.newPage();
+    await p2.goto(`${url}/BookPortal/protected/startShipmentEntry.action`);
+    await p2.waitForFunction((src) => new RegExp(src).test(document.getElementById("ibp-batch-head")?.textContent || ""),
+      { timeout: 10000 }, re.source);
+    assert.equal(await p2.$eval("#ibp-scan-panel", (e) => e.hidden), true);
+    assert.equal(await p2.$eval("#ibp-batch-takeover", (e) => e.hidden), url !== mock);
+    assert.equal(await p2.$eval("#bookTitle", (e) => e.value), "");
+    await p2.close();
+  }
+  await page.bringToFront();
 
   // A title changed in the portal blocks Submit and refills the form.
   await page.evaluate(() => { bookTitle.value = "Something Else"; });
@@ -102,7 +120,7 @@ try {
 
   // 2. Recorded in IBP; the next book is filled. The dialog's inmate changed
   // (another TDCJ #) blocks Submit.
-  await waitText("#ibp-batch-head", /Book 2 of 5: Educated/);
+  await waitText("#ibp-batch-head", /Book 2 of 6: Educated/);
   await waitDialog();
   let regs = await api("/_mock/registrations");
   assert.deepEqual(regs.map((r) => r.item_id), [1]);
@@ -119,30 +137,53 @@ try {
 
   // A reload mid-batch picks up the same book.
   await page.reload();
-  await waitText("#ibp-batch-head", /Book 2 of 5: Educated/);
+  await waitText("#ibp-batch-head", /Book 2 of 6: Educated/);
   await waitDialog();
   await waitText("#ibp-batch-status", /Check the inmate/);
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
 
-  // 3. Inmate not found: Skip.
-  await waitText("#ibp-batch-head", /Book 3 of 5: Meditations/);
+  // 3. The Submit saves nothing (the mock drops it) and a reload shows the
+  // previous book's success page again; that doesn't count. Then the report
+  // fails (IBP redirects, which is refused), so it's retried before the next book.
+  await waitText("#ibp-batch-head", /Book 3 of 6: Dune/);
+  await waitDialog();
+  await waitText("#ibp-batch-status", /Check the inmate/);
+  await api("/_mock/drop-submit", {});
+  await click("button_submit_shipment_to_inmate");
+  await new Promise((r) => setTimeout(r, 500));
+  assert.match(page.url(), /shipment\.id=2$/, "still on the previous book's success page");
+  await page.reload();
+  await waitText("#ibp-batch-status", /reloaded before the portal confirmed/);
+  assert.match(await head(), /Book 3 of 6: Dune/);
+  assert.equal((await api("/_mock/registrations")).length, 2, "an old success page registers nothing");
+  await waitDialog();
+  await api("/_mock/redirect", { to: prodUrl });
+  await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
+  await waitText("#ibp-batch-status", /Couldn't load the books from IBP/);
+  assert.equal((await api("/_mock/registrations")).length, 2);
+  assert.deepEqual(prodHits, [], "redirects are never followed");
+  await api("/_mock/redirect", {});
+  await click("ibp-batch-retry");
+
+  // 4. Inmate not found: Skip.
+  await waitText("#ibp-batch-head", /Book 4 of 6: Meditations/);
   await waitDialog("dialog_no_inmate_found");
   await waitText("#ibp-batch-status", /No inmate with TDCJ # 00000000/);
   await click("button_close_no_inmate_match");
   await click("ibp-batch-skip");
 
-  // 4. The portal refuses the title: its message is shown, the book stays; Skip.
-  await waitText("#ibp-batch-head", /Book 4 of 5: Algebra/);
+  // 5. The portal refuses the title: its message is shown, the book stays; Skip.
+  await waitText("#ibp-batch-head", /Book 5 of 6: Algebra/);
   await waitDialog();
   await waitText("#ibp-batch-status", /Check the inmate \(ROE, RICHARD\)/);
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
   await waitText("#ibp-batch-status", /The portal said: Shipment NOT saved/);
-  assert.match(await head(), /Book 4 of 5: Algebra/);
+  assert.match(await head(), /Book 5 of 6: Algebra/);
   await click("ibp-batch-skip");
 
-  // 5. Cancel, Refill, then the book is edited in IBP before Submit: the
+  // 6. Cancel, Refill, then the book is edited in IBP before Submit: the
   // portal saves it but IBP refuses to mark it, and the batch says so.
-  await waitText("#ibp-batch-head", /Book 5 of 5: Nineteen Eighty-Four/);
+  await waitText("#ibp-batch-head", /Book 6 of 6: Nineteen Eighty-Four/);
   await waitDialog();
   await click("cancel_inmate_detail");
   await waitText("#ibp-batch-status", /Cancelled/);
@@ -152,11 +193,11 @@ try {
   await api("/_mock/edit", { code: "TEX-123456-2", item_id: 5, title: "1984" });
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
 
-  // 6. The edited book comes back as a new revision. It's this batch's own
+  // 7. The edited book comes back as a new revision. It's this batch's own
   // book, so the batch doesn't offer it again: it ends with a summary.
-  await waitText("#ibp-batch-head", /Batch finished: 2 registered, 2 skipped/);
+  await waitText("#ibp-batch-head", /Batch finished: 3 registered, 2 skipped/);
   const summary = await page.$eval("#ibp-batch-summary", (e) => e.textContent);
-  assert.match(summary, /Registered \(2\)/);
+  assert.match(summary, /Registered \(3\)/);
   assert.match(summary, /Skipped, still not registered \(2\)/);
   assert.match(summary, /inmate not found on the portal/);
   assert.match(summary, /Shipment NOT saved/);
@@ -165,12 +206,21 @@ try {
   const href = await page.$eval("#ibp-batch-summary a", (a) => a.href);
   assert.equal(href, `${mock}/packages/TEX-1234567-3`);
   regs = await api("/_mock/registrations");
-  assert.deepEqual(regs.map((r) => r.item_id), [1, 2]);
+  assert.deepEqual(regs.map((r) => r.item_id), [1, 2, 6]);
+  // What the portal saved pairs with what was reported: blocked submits
+  // saved nothing, and each saved title went to the book's inmate's SID.
+  const shipments = (await api("/_mock/shipments")).map((x) => [x.title, x.sid]);
+  assert.deepEqual(shipments, [
+    ["Crime and Punishment", "09876543"], ["Educated: A Memoir", "09876543"], ["Dune", "09876543"],
+    ["Nineteen Eighty-Four", "07654321"],
+  ]);
 
-  // Close: scan mode is back, and the queue (3 left) is offered again.
+  // Close: scan mode is back with an empty form, and the queue (3 left) is
+  // offered again.
   await click("ibp-batch-close");
   await waitText("#ibp-batch-head", /IBP: 3 books not registered yet/);
   assert.ok(await visible("ibp-scan-panel"));
+  assert.deepEqual(await fields(), { title: "", author: "", tdcj: "" });
 
   // The configured (production) server was never asked anything.
   assert.deepEqual(prodHits, []);
@@ -178,5 +228,6 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  other.kill();
   prod.close();
 }

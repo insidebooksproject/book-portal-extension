@@ -142,6 +142,10 @@ def demo_queue() -> list[dict]:
 
 QUEUE: list[dict] = demo_queue()
 REGISTRATIONS: list[dict] = []
+# Test hook: when set, the stand-in IBP API answers with a redirect here.
+REDIRECT_TO: list[str] = []
+# Test hook: how many coming submits to drop (204, nothing saved, the page stays).
+DROP_SUBMITS = [0]
 MAX_QUEUE = 50
 
 
@@ -328,6 +332,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def redirect_to(self, to: str):
+        self.send_response(307)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def redirect(self, to: str):
         self.send_response(303)
         self.send_header("Location", to)
@@ -368,6 +378,10 @@ class Handler(BaseHTTPRequestHandler):
             if found:
                 return self.send(json.dumps(found).encode(), "application/json")
             return self.send(b'{"detail": "Book not found."}', "application/json", 404)
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path == "/api/_mock/shipments":
+            return self.send(json.dumps(SHIPMENTS).encode(), "application/json")
         if path == "/api/registration-queue":
             body = [queue_entry(e) for e in QUEUE if not e["registered"]]
             return self.send(json.dumps(body).encode(), "application/json")
@@ -414,6 +428,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         parts = path.split("/")
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path == "/api/_mock/drop-submit":
+            DROP_SUBMITS[0] += 1
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/redirect":
+            body = self.json_body() or {}
+            REDIRECT_TO[:] = [body["to"]] if body.get("to") else []
+            return self.send(b"{}", "application/json")
         # /api/requests/{code}/items/{item_id}/registrations
         if len(parts) == 7 and parts[1:3] == ["api", "requests"] and parts[4] == "items" \
                 and parts[6] == "registrations":
@@ -448,6 +471,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(data).encode(), "application/json")
         if path == BASE + "submitShipmentEntry.action":
             f = self.form()
+            if DROP_SUBMITS[0]:
+                DROP_SUBMITS[0] -= 1
+                self.send_response(204)
+                self.end_headers()
+                return
             inmate = find_inmate("sid", f.get("sid", ""))
             if not inmate or not f.get("title"):
                 return self.send(entry("Shipment NOT saved: missing title or inmate."))
@@ -458,6 +486,7 @@ class Handler(BaseHTTPRequestHandler):
             SHIPMENTS.append({
                 "id": next(SHIPMENT_IDS),
                 "name": inmate["name"],
+                "sid": inmate["sid"],
                 "title": f["title"],
                 "author": f.get("author", ""),
                 "vendor": f.get("vendor", ""),
