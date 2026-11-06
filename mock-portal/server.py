@@ -13,6 +13,7 @@ import argparse
 import html
 import itertools
 import json
+import time
 import os
 import urllib.parse
 import urllib.request
@@ -146,6 +147,8 @@ REGISTRATIONS: list[dict] = []
 REDIRECT_TO: list[str] = []
 # Test hook: how many coming submits to drop (204, nothing saved, the page stays).
 DROP_SUBMITS = [0]
+# Test hook: seconds to hold each registration report.
+REPORT_DELAY = [0.0]
 MAX_QUEUE = 50
 
 
@@ -430,6 +433,9 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
             return self.redirect_to(REDIRECT_TO[0] + path)
+        if path == "/api/_mock/delay":
+            REPORT_DELAY[0] = float((self.json_body() or {}).get("seconds") or 0)
+            return self.send(b"{}", "application/json")
         if path == "/api/_mock/drop-submit":
             DROP_SUBMITS[0] += 1
             return self.send(b"{}", "application/json")
@@ -442,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
                 and parts[6] == "registrations":
             body = self.json_body()
             revision = body.get("revision") if isinstance(body, dict) else None
+            if REPORT_DELAY[0]:
+                time.sleep(min(REPORT_DELAY[0], 10))
             status, data = register(urllib.parse.unquote(parts[3]), parts[5], revision)
             return self.send(json.dumps(data).encode(), "application/json", status)
         # Test hooks: replace the queue, or change a book (bumping its revision).

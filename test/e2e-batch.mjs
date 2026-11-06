@@ -169,7 +169,12 @@ try {
   await waitText("#ibp-batch-head", /Book 2 of 6: Educated/);
   await waitDialog();
   await waitText("#ibp-batch-status", /Check the inmate/);
+  // A reload while the report is still on its way picks up where it left off.
+  await api("/_mock/delay", { seconds: 2 });
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
+  await waitText("#ibp-batch-status", /Recording it in IBP/);
+  await page.reload();
+  await api("/_mock/delay", { seconds: 0 });
 
   // 3. The Submit saves nothing (the mock drops it) and a reload shows the
   // previous book's success page again; that doesn't count. Then the report
