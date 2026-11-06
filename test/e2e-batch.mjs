@@ -72,9 +72,9 @@ try {
   const st = () => page.$eval("#ibp-batch-status", (e) => e.textContent);
   const head = () => page.$eval("#ibp-batch-head", (e) => e.textContent);
   const waitText = (sel, re, timeout = 10000) => page.waitForFunction(
-    (s, src) => new RegExp(src).test(document.querySelector(s)?.textContent || ""), { timeout }, sel, re.source);
+    (s, src) => new RegExp(src).test(document.querySelector(s)?.textContent || ""), { timeout, polling: 100 }, sel, re.source);
   const waitDialog = (id = "dialog_inmate_detail") => page.waitForFunction(
-    (d) => document.getElementById(d)?.open, { timeout: 10000 }, id);
+    (d) => document.getElementById(d)?.open, { timeout: 10000, polling: 100 }, id);
   const fields = () => page.evaluate(() => ({ title: bookTitle.value, author: bookAuthor.value, tdcj: tdcj.value }));
   const visible = (id) => page.$eval(`#${id}`, (e) => !e.hidden && e.offsetParent !== null);
   const click = (id) => page.$eval(`#${id}`, (b) => b.click());
@@ -92,19 +92,39 @@ try {
   assert.equal(await page.$eval("#bookVendor", (e) => e.value), "Inside Book Project");
   await waitText("#ibp-batch-status", /Check the inmate \(DOE, JOHN\)/);
 
-  // The batch belongs to this tab and site: another tab offers to take it
-  // over, another site only to discard it, and neither touches it.
-  for (const [url, re] of [[mock, /open in another tab/], [`http://localhost:${otherPort}`, /A batch from http:\/\/localhost:\d+ is still open/]]) {
-    const p2 = await browser.newPage();
-    await p2.goto(`${url}/BookPortal/protected/startShipmentEntry.action`);
-    await p2.waitForFunction((src) => new RegExp(src).test(document.getElementById("ibp-batch-head")?.textContent || ""),
-      { timeout: 10000 }, re.source);
-    assert.equal(await p2.$eval("#ibp-scan-panel", (e) => e.hidden), true);
-    assert.equal(await p2.$eval("#ibp-batch-takeover", (e) => e.hidden), url !== mock);
-    assert.equal(await p2.$eval("#bookTitle", (e) => e.value), "");
-    await p2.close();
-  }
+  // The batch belongs to this tab and site. A tab opened from this one
+  // (sharing its sessionStorage) and another site don't resume it; another
+  // site can only discard it.
+  const openFrom = async (url) => {
+    const target = browser.waitForTarget((t) => t.opener() === page.target());
+    await page.evaluate((u) => window.open(u), url);
+    const p2 = await (await target).page();
+    await p2.waitForSelector("#ibp-batch-head");
+    return p2;
+  };
+  const waitHead = (p, re) => p.waitForFunction(
+    (src) => new RegExp(src).test(document.getElementById("ibp-batch-head")?.textContent || ""),
+    { timeout: 10000, polling: 100 }, re.source);
+  const entryPath = "/BookPortal/protected/startShipmentEntry.action";
+  const site2 = await openFrom(`http://localhost:${otherPort}${entryPath}`);
+  await waitHead(site2, /A batch from http:\/\/localhost:\d+ is still open/);
+  assert.equal(await site2.$eval("#ibp-batch-takeover", (e) => e.hidden), true);
+  assert.equal(await site2.$eval("#ibp-scan-panel", (e) => e.hidden), true);
+  await site2.close();
+  const tab2 = await openFrom(`${mock}${entryPath}`);
+  await waitHead(tab2, /open in another tab/);
+  assert.equal(await tab2.$eval("#bookTitle", (e) => e.value), "");
+  // Taking it over there revokes this tab at once; taking it back does the same there.
+  await tab2.$eval("#ibp-batch-takeover", (b) => b.click());
+  await waitHead(tab2, /Book 1 of 6: Crime and Punishment/);
+  await waitHead(page, /open in another tab/);
+  await click("ibp-batch-takeover");
+  await waitHead(page, /Book 1 of 6: Crime and Punishment/);
+  await waitHead(tab2, /open in another tab/);
+  await tab2.close();
   await page.bringToFront();
+  await waitDialog();
+  await waitText("#ibp-batch-status", /Check the inmate \(DOE, JOHN\)/);
 
   // A title changed in the portal blocks Submit and refills the form.
   await page.evaluate(() => { bookTitle.value = "Something Else"; });
@@ -153,9 +173,18 @@ try {
   await new Promise((r) => setTimeout(r, 500));
   assert.match(page.url(), /shipment\.id=2$/, "still on the previous book's success page");
   await page.reload();
-  await waitText("#ibp-batch-status", /reloaded before the portal confirmed/);
+  await waitText("#ibp-batch-status", /changed before the portal confirmed/);
   assert.match(await head(), /Book 3 of 6: Dune/);
   assert.equal((await api("/_mock/registrations")).length, 2, "an old success page registers nothing");
+  // Nor does going to another book's confirmation page by URL.
+  await waitDialog();
+  await waitText("#ibp-batch-status", /Check the inmate/);
+  await api("/_mock/drop-submit", {});
+  await click("button_submit_shipment_to_inmate");
+  await new Promise((r) => setTimeout(r, 500));
+  await page.goto(`${mock}${entryPath}?shipment.id=1`);
+  await waitText("#ibp-batch-status", /changed before the portal confirmed/);
+  assert.equal((await api("/_mock/registrations")).length, 2);
   await waitDialog();
   await api("/_mock/redirect", { to: prodUrl });
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
