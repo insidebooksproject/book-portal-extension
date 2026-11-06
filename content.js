@@ -222,6 +222,11 @@
     setValue(titleEl, "");
     setValue(authorEl, "");
   }
+  // The SID # field is hidden (content.css); drop it from the fieldset's
+  // "(enter SID # or TDCJ #)" legend too, and make sure it's empty.
+  const sidLegend = sidEl?.closest("fieldset")?.querySelector("legend");
+  if (sidLegend) sidLegend.textContent = sidLegend.textContent.replace(/SID #\s*(or|\/)\s*/i, "");
+  if (sidEl) setValue(sidEl, "");
   setDefaults();
   input.focus();
 })();

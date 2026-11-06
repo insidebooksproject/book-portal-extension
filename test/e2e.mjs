@@ -22,6 +22,13 @@ const worker = await browser.waitForTarget((t) => t.type() === "service_worker",
 const page = await browser.newPage();
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+// The SID # field (and its label) is hidden and left out of the legend.
+await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
+assert.deepEqual(await page.evaluate(() => ({
+  sid: getComputedStyle(document.getElementById("sid")).display,
+  label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
+  legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
+})), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

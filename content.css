@@ -24,3 +24,16 @@
 }
 #ibp-scan-status[data-kind="ok"] { color: #155724; }
 #ibp-scan-status[data-kind="error"] { color: #a12020; font-weight: bold; }
+
+/* IBP doesn't use SID numbers; hide the SID # field and the SID line in the
+   confirm dialog so volunteers only see TDCJ #. Hidden, not removed: the
+   portal's own script still reads #sid (the extension keeps it empty). */
+#sid,
+label[for="sid"],
+#inmateSID {
+  display: none !important;
+}
+/* Separate rule: a browser without :has() drops only this one. */
+dt:has(+ #inmateSID) {
+  display: none !important;
+}
