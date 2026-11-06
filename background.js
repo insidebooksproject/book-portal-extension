@@ -293,7 +293,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "batchGet") {
     // The stored batch and the browser's id for the sender's tab (the
     // batch's owner; a tab opened from another doesn't share it).
-    storedBatch().then((state) => sendResponse({ state, tabId: sender.tab?.id ?? null }));
+    // Behind any write or report in progress, so it's never older than them.
+    serial(storedBatch).then((state) => sendResponse({ state, tabId: sender.tab?.id ?? null }));
     return true;
   }
   if (msg?.type === "batchWrite") {

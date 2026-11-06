@@ -544,6 +544,17 @@
   // Another tab took the batch over (or it was discarded or closed there):
   // stop here at once.
   function revoke(stored) {
+    if (stored && myTab !== null && stored.owner === myTab && stored.origin === location.origin &&
+        state?.owner !== undefined && stored.version !== state?.version) {
+      // Still this tab's, just newer than what it had (e.g. a report the page
+      // before a reload finished meanwhile): carry on from the stored batch.
+      epoch++;
+      fillSeq++;
+      setBusy(false);
+      state = stored;
+      resume();
+      return;
+    }
     epoch++;
     fillSeq++;
     setBusy(false);
