@@ -394,8 +394,10 @@ class Handler(BaseHTTPRequestHandler):
             code = urllib.parse.unquote(path.rsplit("/", 1)[1])
             return self.send(page("IBP package", f"<h1>{html.escape(code)}</h1>"
                                   "<p>Mock: IBP's packing-station page for this package would open here.</p>"))
-        if path.startswith("/api/requests/legacy/") and path.endswith("/inmate"):
-            rid = path.split("/")[-2]
+        # The old path too, as ibp-backend keeps it for extension 0.5.1.
+        legacy = path.startswith("/api/requests/legacy/") and path.endswith("/inmate")
+        if legacy or path.startswith("/api/inmates/by-request/"):
+            rid = path.split("/")[-2 if legacy else -1]
             found = legacy_request(int(rid)) if rid.isdigit() else None
             if found:
                 return self.send(json.dumps(found).encode(), "application/json")
