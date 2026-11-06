@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   batchKey, nextBatchEntry, normalizeTdcj, checkBeforeSubmit, registrationOutcome, portalSaved, batchSummary,
+  confirmationId, submissionConfirmed, ARM_TTL_MS,
 } = require("../batch-core.js");
 
 const entry = { code: "TEX-1234567-2", item_id: 7, revision: 1, title: "Dune", author: "Frank Herbert", tdcj_number: "01234567" };
@@ -72,4 +73,26 @@ test("summary groups books by outcome", () => {
     e: { status: "registered" },
   });
   assert.deepEqual([s.registered.length, s.skipped.length, s.changed.length, s.unrecorded.length], [2, 1, 1, 1]);
+});
+
+test("confirmation id from the redirect URL or the message", () => {
+  const base = "https://bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action";
+  assert.equal(confirmationId(`${base}?shipment.id=42`, ""), "42");
+  assert.equal(confirmationId(base, "Submission successful.  Confirmation #: 17"), "17");
+  assert.equal(confirmationId(base, ""), null);
+  assert.equal(confirmationId("not a url", undefined), null);
+});
+
+test("only a fresh success page after the Submit confirms it", () => {
+  const armed = { at: 1000, prevId: "41" };
+  const ok = { armed, text: "Submission successful.  Confirmation #: 42", id: "42", navType: "navigate", now: 2000 };
+  assert.ok(submissionConfirmed(ok));
+  assert.ok(!submissionConfirmed({ ...ok, navType: "reload" }), "a reload of a success page");
+  assert.ok(!submissionConfirmed({ ...ok, navType: "back_forward" }));
+  assert.ok(!submissionConfirmed({ ...ok, id: "41" }), "the success page the Submit was clicked on");
+  assert.ok(!submissionConfirmed({ ...ok, id: null }));
+  assert.ok(!submissionConfirmed({ ...ok, text: "Shipment NOT saved" }));
+  assert.ok(!submissionConfirmed({ ...ok, now: 1000 + ARM_TTL_MS }), "too long after the Submit");
+  assert.ok(!submissionConfirmed({ ...ok, armed: null }));
+  assert.ok(submissionConfirmed({ ...ok, armed: { at: 1000, prevId: null } }), "first save of the session");
 });

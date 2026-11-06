@@ -64,6 +64,32 @@ function portalSaved(confirmationText) {
   return /submission successful/i.test(confirmationText || "");
 }
 
+// The portal's id for a saved shipment: the success redirect's
+// ?shipment.id=N, else the "Confirmation #: N" in its message. Null if none.
+function confirmationId(url, text) {
+  try {
+    const id = new URL(url).searchParams.get("shipment.id");
+    if (id) return id;
+  } catch (_) {
+    // not a URL
+  }
+  return (text || "").match(/Confirmation #:\s*(\d+)/i)?.[1] || null;
+}
+
+// Did this page load come from the Submit the batch let through? Only a
+// fresh navigation (the portal's post-submit redirect, not a reload or Back)
+// showing success with a confirmation id other than the one on the page the
+// Submit was clicked on. Anything else is unconfirmed: a reload of an older
+// success page must not register the book whose save it cancelled.
+function submissionConfirmed({ armed, text, id, navType, now }) {
+  return Boolean(
+    armed && now - armed.at < ARM_TTL_MS && navType === "navigate" && portalSaved(text) && id &&
+    id !== armed.prevId,
+  );
+}
+// A Submit let through more than this long ago doesn't count for a success page.
+const ARM_TTL_MS = 10 * 60 * 1000;
+
 // Counts and lists for the end-of-batch summary.
 function batchSummary(done) {
   const rows = Object.values(done);
@@ -81,5 +107,6 @@ function batchSummary(done) {
 if (typeof module !== "undefined") {
   module.exports = {
     batchKey, nextBatchEntry, normalizeTdcj, checkBeforeSubmit, registrationOutcome, portalSaved, batchSummary,
+    confirmationId, submissionConfirmed, ARM_TTL_MS,
   };
 }

@@ -7,8 +7,11 @@
 //
 // Submit reloads the page, so the batch lives in chrome.storage.local
 // ("ibpBatch"):
-//   {active, done: {key: row}, current: entry|null, searchedSid, message,
-//    armed: {key, entry, at}|null, station}
+//   {active, origin, owner, api, done: {key: row}, current: entry|null,
+//    searchedSid, message, armed: {key, entry, at, prevId}|null, station}
+// origin and owner (a per-tab token in sessionStorage) bind it to the portal
+// and tab it was started in, and api to the IBP server it was loaded from:
+// another tab or site never resumes or reports it.
 // done rows are the queue entry plus {status, message}; status is
 // "registered", "skipped", "changed" (saved on the portal but IBP refused to
 // mark it) or "unrecorded" (saved on the portal, IBP not told yet).
@@ -17,14 +20,26 @@
   if (!IBPPortal) return;
   const { el, setValue, pressSearch, DISABLED_HELP } = IBPPortal;
   const KEY = "ibpBatch";
-  // A Submit let through more than this long ago doesn't count for a success page.
-  const ARM_TTL_MS = 10 * 60 * 1000;
+  const TAB_KEY = "ibpBatchTab";
+  let tabToken;
+  try {
+    tabToken = sessionStorage.getItem(TAB_KEY);
+    if (!tabToken) {
+      tabToken = crypto.randomUUID();
+      sessionStorage.setItem(TAB_KEY, tabToken);
+    }
+  } catch (_) {
+    tabToken = crypto.randomUUID(); // no sessionStorage: this page load only
+  }
 
   let state = null;
   let loaded = false;
   let busy = false;
   let letThrough = false;
   let fillSeq = 0;
+  // Bumped when a batch starts, stops or closes; async steps begun before
+  // check it after each await and give up if it changed.
+  let epoch = 0;
 
   const save = () => chrome.storage.local.set({ [KEY]: state });
   const send = async (msg) => {
@@ -49,6 +64,8 @@
       <button type="button" id="ibp-batch-retry">Try again</button>
       <button type="button" id="ibp-batch-stop">Stop batch</button>
       <button type="button" id="ibp-batch-close">Close</button>
+      <button type="button" id="ibp-batch-takeover">Continue it here</button>
+      <button type="button" id="ibp-batch-discard">Discard it</button>
     </div>
     <div id="ibp-batch-summary"></div>
   `;
@@ -59,7 +76,7 @@
   const statusEl = q("status");
   const summaryEl = q("summary");
   const buttons = Object.fromEntries(
-    ["start", "refill", "skip", "retry", "stop", "close"].map((n) => [n, q(n)]),
+    ["start", "refill", "skip", "retry", "stop", "close", "takeover", "discard"].map((n) => [n, q(n)]),
   );
   let retryAction = null;
 
@@ -112,17 +129,27 @@
 
   // `note`: something to tell the volunteer about the book before this one.
   async function advance(note = "") {
+    const my = epoch;
+    const stale = () => my !== epoch || !state?.active;
     setBusy(true);
     try {
       await retryUnrecorded();
+      if (stale()) return;
       status("Loading the next book from IBP…");
       const res = await send({ type: "batchQueue" });
+      if (stale()) return;
+      if (res?.ok && state.api && res.api !== state.api) {
+        status("The IBP server setting changed during this batch. Stop it and start a new one.", "error");
+        show("stop");
+        return;
+      }
       if (!res?.ok) {
         status(`Couldn't load the books from IBP: ${res?.error}.`, "error");
         retryAction = () => advance(note);
         show("retry", "stop");
         return;
       }
+      state.api = res.api;
       state.station = res.station;
       const remaining = res.entries.filter((e) => !(batchKey(e) in state.done));
       state.remaining = remaining.length;
@@ -134,6 +161,7 @@
         return;
       }
       await save();
+      if (stale()) return;
       fill(state.current, note);
     } finally {
       setBusy(false);
@@ -143,7 +171,9 @@
   // --- Reporting ----------------------------------------------------------
   async function report(key) {
     const row = state.done[key];
-    const res = await send({ type: "batchRegister", code: row.code, itemId: row.item_id, revision: row.revision });
+    const res = await send({
+      type: "batchRegister", code: row.code, itemId: row.item_id, revision: row.revision, api: state.api,
+    });
     const outcome = registrationOutcome(res);
     if (outcome === "registered") {
       row.status = "registered";
@@ -218,6 +248,7 @@
   }
 
   async function finish() {
+    epoch++;
     closeDialogs();
     fillSeq++;
     state.active = false;
@@ -229,6 +260,7 @@
   }
 
   async function close() {
+    epoch++;
     if (state && batchSummary(state.done).unrecorded.length) {
       status("Some saved books aren't recorded in IBP yet; they'll be offered again in the next batch.", "error");
     }
@@ -251,7 +283,11 @@
   }
 
   async function start() {
-    state = { active: true, done: {}, current: null, searchedSid: null, message: "", armed: null, station: "" };
+    epoch++;
+    state = {
+      active: true, origin: location.origin, owner: tabToken, api: "", done: {}, current: null,
+      searchedSid: null, message: "", armed: null, station: "",
+    };
     await save();
     panel.hidden = false;
     summaryEl.replaceChildren();
@@ -263,7 +299,8 @@
   buttons.start.addEventListener("click", () => !busy && start());
   buttons.refill.addEventListener("click", () => !busy && state?.current && fill(state.current));
   buttons.skip.addEventListener("click", async () => {
-    if (busy || !state?.current) return;
+    if (busy || !state?.active || !state.current) return;
+    setBusy(true); // until advance() takes over; Stop can't run in between
     const key = batchKey(state.current);
     state.done[key] = { ...state.current, status: "skipped", message: state.message || "" };
     state.current = null;
@@ -322,24 +359,43 @@
       letThrough = false;
       return;
     }
-    if (loaded && !state?.active) return; // scan mode
+    if (loaded && !(state?.active && mine())) return; // scan mode (or another tab's batch)
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!loaded || !state.current || busy) return;
     const entry = state.current;
-    const check = checkBeforeSubmit({
+    const check = () => el.detail?.open ? checkBeforeSubmit({
       entry,
       fields: { title: el.title.value, author: el.author.value, tdcj: el.tdcj.value },
       dialog: { tdcj: el.dialogTdcj?.textContent.trim(), sid: el.dialogSid?.textContent.trim() },
       searchedSid: state.searchedSid,
-    });
-    if (!check.ok) {
-      fill(entry, `Submit blocked: ${check.reason}. The form was refilled; check the inmate again.`);
+    }) : { ok: false, reason: "the inmate dialog isn't open" };
+    const first = check();
+    if (!first.ok) {
+      fill(entry, `Submit blocked: ${first.reason}. The form was refilled; check the inmate again.`);
       return;
     }
     setBusy(true);
-    state.armed = { key: batchKey(entry), entry, at: Date.now() };
+    const my = epoch;
+    state.armed = {
+      key: batchKey(entry), entry, at: Date.now(),
+      prevId: confirmationId(location.href, el.confirmation?.textContent),
+    };
     await save();
+    // The page could change while storage was written: check again, then
+    // click in the same task so nothing can change in between.
+    const again = my === epoch && state?.current === entry ? check() : { ok: false, reason: "the batch changed" };
+    if (!again.ok) {
+      if (state) {
+        state.armed = null;
+        await save();
+      }
+      setBusy(false);
+      if (state?.active && state.current) {
+        fill(state.current, `Submit blocked: ${again.reason}. The form was refilled; check the inmate again.`);
+      }
+      return;
+    }
     letThrough = true;
     el.submit.click();
     // The page reloads; if it doesn't (the portal refused on the spot), the
@@ -348,21 +404,52 @@
   }, true);
 
   // --- Start up -----------------------------------------------------------
-  (async () => {
-    state = (await chrome.storage.local.get(KEY))[KEY] || null;
-    loaded = true;
-    if (!state) return probe();
-    panel.hidden = false;
-    if (!state.active) {
-      globalThis.IBPScan?.setHidden(true);
-      return renderSummary();
-    }
+  // Is the stored batch this tab's, on this site?
+  function mine() {
+    return Boolean(state && state.origin === location.origin && state.owner === tabToken);
+  }
+
+  // A batch from another tab or site: leave it alone, but let the volunteer
+  // continue it here (same site) or discard it.
+  function showForeign() {
     globalThis.IBPScan?.setHidden(true);
+    const sameSite = state.origin === location.origin;
+    headEl.textContent = sameSite
+      ? "A batch is open in another tab. Finish it there, or continue it in this tab."
+      : `A batch from ${state.origin} is still open. Finish it there, or discard it.`;
+    status("");
+    show(...(sameSite ? ["takeover", "discard"] : ["discard"]));
+  }
+
+  buttons.takeover.addEventListener("click", async () => {
+    if (busy || !state || state.origin !== location.origin) return;
+    epoch++;
+    state.owner = tabToken;
+    state.armed = null; // a Submit in the other tab is that tab's to confirm
+    await save();
+    resume();
+  });
+  buttons.discard.addEventListener("click", async () => {
+    if (busy || !state) return;
+    epoch++;
+    state = null;
+    await chrome.storage.local.remove(KEY);
+    globalThis.IBPScan?.setHidden(false);
+    probe();
+  });
+
+  async function resume() {
+    globalThis.IBPScan?.setHidden(true);
+    if (!state.active) return renderSummary();
     const armed = state.armed;
     state.armed = null;
-    if (armed && Date.now() - armed.at < ARM_TTL_MS) {
+    let note = "";
+    if (armed) {
       const text = el.confirmation?.textContent.trim() || "";
-      if (portalSaved(text)) {
+      const navType = performance.getEntriesByType("navigation")[0]?.type;
+      if (submissionConfirmed({
+        armed, text, id: confirmationId(location.href, text), navType, now: Date.now(),
+      })) {
         state.done[armed.key] = { ...armed.entry, status: "unrecorded", message: "" };
         state.current = null;
         await save();
@@ -371,7 +458,6 @@
         const outcome = await report(armed.key);
         setBusy(false);
         const row = state.done[armed.key];
-        let note = "";
         if (outcome === "changed") {
           note = `Saved on the portal, but IBP didn't mark “${row.title}” registered: ${row.message}.`;
         } else if (outcome !== "registered") {
@@ -380,11 +466,25 @@
         await advance(note);
         return;
       }
-      // The page reloaded without saving: show the portal's message, if any.
-      state.message = text;
+      if (navType === "navigate" && text && !portalSaved(text)) {
+        state.message = text; // the portal refused it: show its message
+        note = `The portal said: ${text}`;
+      } else {
+        note = "The page reloaded before the portal confirmed this book. Check the portal's " +
+          "shipment history: if it's there, Skip it here; if not, Submit again.";
+      }
     }
     await save();
-    if (state.current) fill(state.current, state.message ? `The portal said: ${state.message}` : "");
+    if (state.current) fill(state.current, note);
     else advance();
+  }
+
+  (async () => {
+    state = (await chrome.storage.local.get(KEY))[KEY] || null;
+    loaded = true;
+    if (!state) return probe();
+    panel.hidden = false;
+    if (!mine()) return showForeign();
+    resume();
   })();
 })();

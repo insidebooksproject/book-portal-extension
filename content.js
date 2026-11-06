@@ -201,15 +201,16 @@
   globalThis.IBPScan = {
     setHidden(hidden) {
       panel.hidden = hidden;
-      if (hidden) {
-        lookupSeq++;
-        legacySeq++;
-        searchSeq++;
-        haveBook = haveInmate = false;
-        status("");
-      } else {
+      lookupSeq++;
+      legacySeq++;
+      searchSeq++;
+      status("");
+      if (!hidden) {
+        // Back from a batch: its last book must not ride along with the next scan.
+        for (const node of [titleEl, authorEl, sidEl, tdcjEl]) setValue(node, "");
         input.focus();
       }
+      haveBook = haveInmate = false; // after the clear (its input events set them)
     },
   };
 })();

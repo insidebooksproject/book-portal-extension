@@ -82,27 +82,35 @@ async function batchQueue(senderUrl) {
   const server = await batchServer(senderUrl);
   if (!server) return { ok: false, error: "batch registration only runs on the Book Portal" };
   try {
-    const res = await fetch(`${server.api}/registration-queue`, { signal: AbortSignal.timeout(10000) });
+    // No redirects: they could carry a demo's request to another server.
+    const res = await fetch(`${server.api}/registration-queue`, {
+      redirect: "error", signal: AbortSignal.timeout(10000),
+    });
     if (!res.ok) return { ok: false, error: `IBP server: ${await errorDetail(res)}` };
     const entries = await res.json();
     if (!Array.isArray(entries)) return { ok: false, error: "IBP server: unexpected answer" };
-    return { ok: true, entries, station: server.station };
+    return { ok: true, entries, station: server.station, api: server.api };
   } catch (e) {
     return { ok: false, error: unreachable(e) };
   }
 }
 
-// Report one book registered. Returns {ok, status, detail}; status 0 if the
-// server couldn't be reached (or the sender isn't allowed).
-async function batchRegister({ code, itemId, revision }, senderUrl) {
+// Report one book registered. `api` is the server the batch was loaded
+// from; a report for any other server (a demo's batch on the real portal, or
+// the server setting changed mid-batch) is refused. Returns {ok, status,
+// detail}; status 0 if the server couldn't be reached or the report was
+// refused.
+async function batchRegister({ code, itemId, revision, api }, senderUrl) {
   const server = await batchServer(senderUrl);
   if (!server) return { ok: false, status: 0, detail: "batch registration only runs on the Book Portal" };
+  if (api !== server.api) return { ok: false, status: 0, detail: "this batch was loaded from another IBP server" };
   const url = `${server.api}/requests/${encodeURIComponent(code)}/items/${encodeURIComponent(itemId)}/registrations`;
   try {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ revision }),
+      redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
     return { ok: res.ok, status: res.status, detail: res.ok ? "" : await errorDetail(res) };
