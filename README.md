@@ -57,14 +57,17 @@ the IBP server answers, the Add New Shipment page shows a purple panel:
 - The end shows what was registered and skipped (with the portal's message),
   linking each package's station page.
 - Submit reloads the page, so the batch is kept in `chrome.storage.local`;
-  a reload resumes it. It belongs to the tab and site it was started in and
-  the IBP server it was loaded from: another tab offers **Continue it here**,
-  another site only **Discard it**, and reports for another server are
-  refused.
-- A book counts as saved only on a fresh "Submission successful" page with
-  a new confirmation number after its Submit. A reload or Back to an older
+  a reload resumes it. It belongs to the tab (the browser's tab id) and site
+  it was started in and the IBP server it was loaded from: another tab
+  offers **Continue it here** (which stops it in the first tab at once, and
+  waits while that tab is submitting), another site only **Discard it**, and
+  reports for another server are refused.
+- A book counts as saved only on the portal's redirect after its Submit: a
+  "Submission successful" page with a new confirmation number that still
+  shows that book's title and author. A reload, Back, or a link to an older
   success page doesn't count; the batch asks the volunteer to check the
-  portal's shipment history instead.
+  portal's shipment history instead. (Check on the real portal during the
+  pilot that its save redirects, as the mock's does.)
 - Batch messages go to the configured IBP server only from the real portal
   (`https://bookportal.tdcj.texas.gov`, checked from the message's sender),
   and never follow redirects. The mock portal gets its own `/api`, so a demo
