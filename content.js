@@ -6,18 +6,13 @@
 // inmate dialog and clicks "Submit Shipment for Inmate" themselves.
 
 (() => {
-  const VENDOR = "Inside Book Project";
-  const MAXLEN = 100; // portal's title/author maxlength
-
+  if (!IBPPortal) return;
+  const { el, MAXLEN, setValue, setDefaults, pressSearch, DISABLED_HELP } = IBPPortal;
   const $ = (id) => document.getElementById(id);
-  const titleEl = $("bookTitle");
-  const authorEl = $("bookAuthor");
-  const vendorEl = $("bookVendor");
-  const dateEl = $("dateOrdered");
-  const sidEl = $("sid");
-  const tdcjEl = $("tdcj");
-  const searchBtn = $("button_search_inmate");
-  if (!titleEl || !authorEl || !vendorEl || !tdcjEl || !searchBtn) return;
+  const titleEl = el.title;
+  const authorEl = el.author;
+  const sidEl = el.sid;
+  const tdcjEl = el.tdcj;
 
   let haveBook = false;
   let haveInmate = false;
@@ -43,44 +38,15 @@
     statusEl.dataset.kind = kind;
   }
 
-  // Set a value so the page's own listeners see it.
-  function setValue(el, value) {
-    el.value = value;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  function setDefaults() {
-    if (!vendorEl.value) {
-      const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
-      if (opt) setValue(vendorEl, opt.value);
-    }
-    // The page blocks typing in the date field; setting .value works.
-    if (dateEl && !dateEl.value) dateEl.value = todayIso();
-  }
-
-  // The portal keeps Search Inmate disabled until its own validation, which
-  // runs on a ~300 ms timer, passes (title and author 3-100 characters, a
-  // vendor, a date, an 8-digit SID or TDCJ #). Clicking it before then does
-  // nothing, so wait for it to enable.
-  const ENABLE_TIMEOUT_MS = 3000;
   let searchSeq = 0;
   async function maybeSearch() {
     if (!(haveBook && haveInmate)) return;
     const seq = ++searchSeq;
-    setDefaults();
-    const start = performance.now();
-    while (searchBtn.disabled && performance.now() - start < ENABLE_TIMEOUT_MS) {
-      await new Promise((r) => setTimeout(r, 50));
-      if (seq !== searchSeq || !(haveBook && haveInmate)) return; // superseded or cleared
+    const result = await pressSearch(() => seq === searchSeq && haveBook && haveInmate);
+    if (result === "disabled") status(DISABLED_HELP, "error");
+    else if (result === "clicked") {
+      status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
     }
-    if (searchBtn.disabled) {
-      status("The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
-        "at least 3 characters, and vendor and date must be set.", "error");
-      return;
-    }
-    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
-    searchBtn.click();
   }
 
   async function handleIsbn(isbn) {
@@ -187,7 +153,7 @@
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
   // to the scan box.
   for (const id of ["dialog_inmate_detail", "dialog_no_inmate_found"]) {
-    $(id)?.addEventListener("close", () => input.focus());
+    $(id)?.addEventListener("close", () => { if (!panel.hidden) input.focus(); });
   }
 
   // The portal leaves focus on Cancel when the inmate dialog opens. Move it to
@@ -229,4 +195,21 @@
   if (sidEl) setValue(sidEl, "");
   setDefaults();
   input.focus();
+
+  // Batch mode (batch.js) takes over the form: hide the scan box and drop any
+  // scan in progress so it can't fill or search over a batch book.
+  globalThis.IBPScan = {
+    setHidden(hidden) {
+      panel.hidden = hidden;
+      if (hidden) {
+        lookupSeq++;
+        legacySeq++;
+        searchSeq++;
+        haveBook = haveInmate = false;
+        status("");
+      } else {
+        input.focus();
+      }
+    },
+  };
 })();
