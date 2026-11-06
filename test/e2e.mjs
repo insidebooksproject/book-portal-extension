@@ -12,90 +12,94 @@ const port = Number(process.env.E2E_PORT) || 18137;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
 await new Promise((r) => setTimeout(r, 800));
 const ext = root;
-const browser = await puppeteer.launch({
-  executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
-  enableExtensions: [ext], args: ["--no-first-run"],
-});
-// Open the portal only once the extension is installed (its service worker
-// is up); a page loaded earlier can miss its content script and CSS.
-const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
-const page = await browser.newPage();
-await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
-await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// The SID # field (and its label) is hidden and left out of the legend.
-await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
-assert.deepEqual(await page.evaluate(() => ({
-  sid: getComputedStyle(document.getElementById("sid")).display,
-  label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
-  legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
-})), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
-const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
-await scan("FED-12345678-1");
-assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
-// A scanned old numeric label is looked up on the (mock) IBP server; one it
-// doesn't know is refused; an older number typed is a TDCJ #.
-const st = () => page.$eval("#ibp-scan-status", e => e.textContent);
-await scan("123456");
-await page.waitForFunction(() => document.getElementById("tdcj").value === "05567872", { timeout: 5000 });
-assert.match(await st(), /Old label 123456 → \w+ \w+, TDCJ # 05567872/);
-await scan("268000");
-await page.waitForFunction(() => /no request 268000/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
-assert.equal(await page.$eval("#tdcj", e => e.value), "");
-await scan("268999");
-await page.waitForFunction(() => /Federal package/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
-await page.type("#ibp-scan-input", "123456", { delay: 120 });
-await page.keyboard.press("Enter");
-assert.equal(await page.$eval("#tdcj", e => e.value), "00123456");
-await scan("TEX-1234567-2");
-await scan("9780140449136");
-await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
-const f = await page.evaluate(() => ({
-  title: bookTitle.value, author: bookAuthor.value, vendor: bookVendor.value,
-  date: dateOrdered.value, tdcj: tdcj.value, inmate: inmateName.textContent,
-  status: document.getElementById("ibp-scan-status").textContent }));
-console.log(f);
-assert.equal(f.title, "Crime and Punishment");
-assert.equal(f.vendor, "Inside Book Project");
-assert.equal(f.tdcj, "01234567");
-assert.equal(f.inmate, "DOE, JOHN");
-assert.match(f.date, /^\d{4}-\d\d-\d\d$/);
-// Submit has focus, a scanner burst + Enter is ignored, a lone Enter submits.
-await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
-await page.keyboard.type("TEX-7654321-1");
-await page.keyboard.press("Enter");
-await new Promise((r) => setTimeout(r, 300));
-assert.ok(await page.$eval("#dialog_inmate_detail", (d) => d.open), "scan burst must not submit");
-await new Promise((r) => setTimeout(r, 200));
-await page.keyboard.press("Enter");
-await page.waitForNavigation();
-assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /Submission successful/);
-assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
-// The reloaded page keeps the last title/author and resets the vendor; the
-// extension clears the book and refills the vendor.
-const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookVendor.value,
-  more: [...document.querySelectorAll("a")].some((a) => a.textContent.includes("No More Recipients")) }));
-assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
-// Second shipment in a row: Search Inmate starts disabled and must still be pressed.
-assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
-// The book is looked up on the (mock) IBP server; a low-confidence merge says so.
-await scan("9780451524935");
-await page.waitForFunction(() => /Low confidence/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
-assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low confidence/);
-await scan("TEX-2345678-1");
-await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
-assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
-// Options: a saved server address (here the mock, already a host permission
-// so no prompt) is where the options page's test lookup goes.
-const extId = new URL(worker.url()).host;
-const opts = await browser.newPage();
-await opts.goto(`chrome-extension://${extId}/options.html`);
-await opts.type("#server", `localhost:${port}/`);
-await opts.click("#save");
-await opts.waitForFunction(() => /^Saved/.test(document.getElementById("status").textContent), { timeout: 5000 });
-assert.equal(await opts.$eval("#server", (e) => e.value), `http://localhost:${port}`);
-await opts.click("#test");
-await opts.waitForFunction(() => /Lookup works/.test(document.getElementById("status").textContent), { timeout: 10000 });
-assert.match(await opts.$eval("#status", (e) => e.textContent), /Crime and Punishment.*merged from the lookup sites/);
-await browser.close();
-server.kill();
-console.log("e2e ok");
+let browser;
+try {
+  browser = await puppeteer.launch({
+    executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
+    enableExtensions: [ext], args: ["--no-first-run"],
+  });
+  // Open the portal only once the extension is installed (its service worker
+  // is up); a page loaded earlier can miss its content script and CSS.
+  const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
+  const page = await browser.newPage();
+  await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
+  await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+  // The SID # field (and its label) is hidden and left out of the legend.
+  await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
+  assert.deepEqual(await page.evaluate(() => ({
+    sid: getComputedStyle(document.getElementById("sid")).display,
+    label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
+    legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
+  })), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
+  const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
+  await scan("FED-12345678-1");
+  assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
+  // A scanned old numeric label is looked up on the (mock) IBP server; one it
+  // doesn't know is refused; an older number typed is a TDCJ #.
+  const st = () => page.$eval("#ibp-scan-status", e => e.textContent);
+  await scan("123456");
+  await page.waitForFunction(() => document.getElementById("tdcj").value === "05567872", { timeout: 5000 });
+  assert.match(await st(), /Old label 123456 → \w+ \w+, TDCJ # 05567872/);
+  await scan("268000");
+  await page.waitForFunction(() => /no request 268000/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
+  assert.equal(await page.$eval("#tdcj", e => e.value), "");
+  await scan("268999");
+  await page.waitForFunction(() => /Federal package/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
+  await page.type("#ibp-scan-input", "123456", { delay: 120 });
+  await page.keyboard.press("Enter");
+  assert.equal(await page.$eval("#tdcj", e => e.value), "00123456");
+  await scan("TEX-1234567-2");
+  await scan("9780140449136");
+  await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+  const f = await page.evaluate(() => ({
+    title: bookTitle.value, author: bookAuthor.value, vendor: bookVendor.value,
+    date: dateOrdered.value, tdcj: tdcj.value, inmate: inmateName.textContent,
+    status: document.getElementById("ibp-scan-status").textContent }));
+  console.log(f);
+  assert.equal(f.title, "Crime and Punishment");
+  assert.equal(f.vendor, "Inside Book Project");
+  assert.equal(f.tdcj, "01234567");
+  assert.equal(f.inmate, "DOE, JOHN");
+  assert.match(f.date, /^\d{4}-\d\d-\d\d$/);
+  // Submit has focus, a scanner burst + Enter is ignored, a lone Enter submits.
+  await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+  await page.keyboard.type("TEX-7654321-1");
+  await page.keyboard.press("Enter");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(await page.$eval("#dialog_inmate_detail", (d) => d.open), "scan burst must not submit");
+  await new Promise((r) => setTimeout(r, 200));
+  await page.keyboard.press("Enter");
+  await page.waitForNavigation();
+  assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /Submission successful/);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
+  // The reloaded page keeps the last title/author and resets the vendor; the
+  // extension clears the book and refills the vendor.
+  const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookVendor.value,
+    more: [...document.querySelectorAll("a")].some((a) => a.textContent.includes("No More Recipients")) }));
+  assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
+  // Second shipment in a row: Search Inmate starts disabled and must still be pressed.
+  assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
+  // The book is looked up on the (mock) IBP server; a low-confidence merge says so.
+  await scan("9780451524935");
+  await page.waitForFunction(() => /Low confidence/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
+  assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low confidence/);
+  await scan("TEX-2345678-1");
+  await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+  assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
+  // Options: a saved server address (here the mock, already a host permission
+  // so no prompt) is where the options page's test lookup goes.
+  const extId = new URL(worker.url()).host;
+  const opts = await browser.newPage();
+  await opts.goto(`chrome-extension://${extId}/options.html`);
+  await opts.type("#server", `localhost:${port}/`);
+  await opts.click("#save");
+  await opts.waitForFunction(() => /^Saved/.test(document.getElementById("status").textContent), { timeout: 5000 });
+  assert.equal(await opts.$eval("#server", (e) => e.value), `http://localhost:${port}`);
+  await opts.click("#test");
+  await opts.waitForFunction(() => /Lookup works/.test(document.getElementById("status").textContent), { timeout: 10000 });
+  assert.match(await opts.$eval("#status", (e) => e.textContent), /Crime and Punishment.*merged from the lookup sites/);
+  console.log("e2e ok");
+} finally {
+  await browser?.close();
+  server.kill();
+}
