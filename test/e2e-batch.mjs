@@ -37,12 +37,12 @@ try {
   };
   const book = (code, item_id, title, author, tdcj_number) => ({ code, item_id, title, author, tdcj_number });
   await api("/_mock/queue", [
-    book("TEX-1234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
-    book("TEX-1234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
-    book("TEX-1234567-4", 6, "Dune", "Frank Herbert", "01234567"),
-    book("TEX-0-1", 3, "Meditations", "Marcus Aurelius", "00000000"),
-    book("TEX-2345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
-    book("TEX-123456-2", 5, "Nineteen Eighty-Four", "George Orwell", "00123456"),
+    book("TEX-01234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
+    book("TEX-01234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
+    book("TEX-01234567-4", 6, "Dune", "Frank Herbert", "01234567"),
+    book("TEX-00000000-1", 3, "Meditations", "Marcus Aurelius", "00000000"),
+    book("TEX-02345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
+    book("TEX-00123456-2", 5, "Nineteen Eighty-Four", "George Orwell", "00123456"),
   ]);
 
   browser = await puppeteer.launch({
@@ -61,7 +61,7 @@ try {
     return [
       await chrome.runtime.sendMessage({ type: "batchQueue" }),
       await chrome.runtime.sendMessage({ type: "batchWrite", expectVersion: null, state: { active: true, done: {} } }),
-      await chrome.runtime.sendMessage({ type: "batchReport", expectVersion: 1, key: "TEX-1234567-3#1" }),
+      await chrome.runtime.sendMessage({ type: "batchReport", expectVersion: 1, key: "TEX-01234567-3#1" }),
     ];
   }, prodUrl);
   assert.equal(refused[0].ok, false);
@@ -241,7 +241,7 @@ try {
   await click("ibp-batch-refill");
   await waitDialog();
   await waitText("#ibp-batch-status", /Check the inmate \(SMITH, JANE\)/);
-  await api("/_mock/edit", { code: "TEX-123456-2", item_id: 5, title: "1984" });
+  await api("/_mock/edit", { code: "TEX-00123456-2", item_id: 5, title: "1984" });
   await Promise.all([page.waitForNavigation(), click("button_submit_shipment_to_inmate")]);
 
   // 7. The edited book comes back as a new revision. It's this batch's own
@@ -255,7 +255,7 @@ try {
   assert.match(summary, /changed in IBP, so not marked registered \(1\)/);
   assert.match(summary, /changed since the form was filled/);
   const href = await page.$eval("#ibp-batch-summary a", (a) => a.href);
-  assert.equal(href, `${mock}/packages/TEX-1234567-3`);
+  assert.equal(href, `${mock}/packages/TEX-01234567-3`);
   regs = await api("/_mock/registrations");
   assert.deepEqual(regs.map((r) => r.item_id), [1, 2, 6]);
   // What the portal saved pairs with what was reported: blocked submits

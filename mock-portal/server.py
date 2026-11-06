@@ -131,11 +131,11 @@ def book_lookup(isbn: str):
 # on the portal) and one has a title the mock portal rejects.
 def demo_queue() -> list[dict]:
     books = [
-        ("TEX-1234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
-        ("TEX-1234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
-        ("TEX-0-1", 3, "Meditations", "Marcus Aurelius", NOT_FOUND),
-        ("TEX-2345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
-        ("TEX-123456-2", 5, "1984", "George Orwell", "00123456"),
+        ("TEX-01234567-3", 1, "Crime and Punishment", "Fyodor Dostoyevsky", "01234567"),
+        ("TEX-01234567-3", 2, "Educated: A Memoir", "Tara Westover", "01234567"),
+        ("TEX-00000000-1", 3, "Meditations", "Marcus Aurelius", NOT_FOUND),
+        ("TEX-02345678-5", 4, "Algebra <Second Edition>", "I. M. Gelfand", "02345678"),
+        ("TEX-00123456-2", 5, "1984", "George Orwell", "00123456"),
     ]
     return [{"code": c, "item_id": i, "revision": 0, "title": t, "author": a,
              "tdcj_number": n, "registered": False} for c, i, t, a, n in books]

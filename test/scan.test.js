@@ -29,6 +29,7 @@ test("TDCJ numbers are zero-padded to 8 digits", () => {
 
 test("IBP package label gives the TDCJ number", () => {
   assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567" });
+  assert.deepEqual(classifyScan("TEX-01234567-2"), { kind: "tdcj", tdcj: "01234567" });
   assert.deepEqual(classifyScan("tex-01234567-12\n"), { kind: "tdcj", tdcj: "01234567" });
 });
 
