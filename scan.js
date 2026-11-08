@@ -18,6 +18,28 @@ function isbn13Valid(s) {
   return sum % 10 === 0;
 }
 
+// UPC-A check digit (12 digits; the same check as an EAN-13 with a leading 0).
+function upcValid(s) {
+  if (!/^\d{12}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(s[i]) * (i % 2 ? 1 : 3);
+  return sum % 10 === 0;
+}
+
+// A UPC-A, maybe sent as EAN-13 (leading 0) and maybe with a 2- or 5-digit
+// add-on. Returns {upc, addon} or null. ISBN-13s start 978/979 and never
+// reach here as 0-prefixed codes, so this can't match a real ISBN barcode.
+function parseUpc(s) {
+  for (const core of [s.startsWith("0") ? s.slice(1) : null, s]) {
+    if (core === null) continue;
+    const addon = core.slice(12);
+    if ([0, 2, 5].includes(addon.length) && upcValid(core.slice(0, 12))) {
+      return { upc: core.slice(0, 12), addon };
+    }
+  }
+  return null;
+}
+
 function isbn10To13(s) {
   const core = "978" + s.slice(0, 9);
   let sum = 0;
@@ -39,7 +61,9 @@ const LEGACY_RECENT_MIN = 264807;
 // Classify one scan or typed entry. `scanned` is true when the characters
 // arrived as a barcode scanner's burst rather than typed by hand.
 // Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj},
-// {kind: "legacy", requestId} (an old numeric package label), or
+// {kind: "legacy", requestId} (an old numeric package label),
+// {kind: "upc", upc, addon} (a retail barcode some mass-market paperbacks
+// carry instead of the ISBN; addon is "" or its 2/5 digits), or
 // {kind: "invalid", reason}.
 function classifyScan(raw, { scanned = false } = {}) {
   // IBP package label barcode: JURISDICTION-INMATEID-INDEX, e.g. TEX-1234567-2
@@ -67,6 +91,15 @@ function classifyScan(raw, { scanned = false } = {}) {
       return { kind: "legacy", requestId: n };
     }
     return { kind: "tdcj", tdcj: s.padStart(8, "0") };
+  }
+  // A 12-digit entry starting 978/979 typed by hand is an ISBN-13 missing a
+  // digit, even if it happens to pass the UPC check.
+  if (!scanned && /^97[89]\d{9}$/.test(s)) {
+    return { kind: "invalid", reason: "12 digits; an ISBN-13 has 13" };
+  }
+  if (/^\d+$/.test(s) && !isbn13Valid(s.slice(0, 13))) {
+    const upc = parseUpc(s);
+    if (upc) return { kind: "upc", ...upc };
   }
   if (s.length === 10) {
     return isbn10Valid(s)
@@ -105,5 +138,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, upcValid, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

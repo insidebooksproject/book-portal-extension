@@ -32,6 +32,8 @@ assert.deepEqual(await page.evaluate(() => ({
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
+await scan("03600029145200799");
+assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /UPC, not its ISBN.*inside the front cover/);
 // A scanned old numeric label is looked up on the (mock) IBP server; one it
 // doesn't know is refused; an older number typed is a TDCJ #.
 const st = () => page.$eval("#ibp-scan-status", e => e.textContent);

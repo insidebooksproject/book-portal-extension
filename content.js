@@ -168,6 +168,9 @@
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
     else if (scan.kind === "legacy") handleLegacy(scan.requestId);
+    else if (scan.kind === "upc") {
+      status("That's the book's UPC, not its ISBN. Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; or type the title and author.", "error");
+    }
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
   });
 
