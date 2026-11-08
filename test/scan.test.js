@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, upcValid, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -76,4 +76,26 @@ test("old label lookups: Texas filled request gives the TDCJ number", () => {
   assert.match(legacyLabelResult(268213, null).reason, /no request 268213/);
   assert.match(legacyLabelResult(268213, { ...tx, jurisdiction: "Federal" }).reason, /TDCJ only/);
   assert.match(legacyLabelResult(268213, { ...tx, action: "Tossed" }).reason, /tossed/);
+});
+
+test("UPCs are recognized, with or without leading 0 and add-on", () => {
+  assert.ok(upcValid("036000291452"));
+  assert.ok(!upcValid("036000291453"));
+  assert.deepEqual(classifyScan("036000291452"), { kind: "upc", upc: "036000291452", addon: "" });
+  assert.deepEqual(classifyScan("0036000291452"), { kind: "upc", upc: "036000291452", addon: "" });
+  assert.deepEqual(classifyScan("03600029145212"), { kind: "upc", upc: "036000291452", addon: "12" });
+  assert.deepEqual(classifyScan("03600029145200799", { scanned: true }),
+    { kind: "upc", upc: "036000291452", addon: "00799" });
+  assert.deepEqual(classifyScan("003600029145200799"), { kind: "upc", upc: "036000291452", addon: "00799" });
+});
+
+test("ISBNs still win over UPC parsing", () => {
+  assert.deepEqual(classifyScan("978030640615751299"), { kind: "isbn", isbn: "9780306406157" });
+  assert.equal(classifyScan("036000291453").kind, "invalid");
+});
+
+test("a typed ISBN-13 missing a digit is not taken as a UPC", () => {
+  const r = classifyScan("978030640615");
+  assert.equal(r.kind, "invalid");
+  assert.match(r.reason, /13/);
 });
