@@ -11,6 +11,20 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   answers; the API keys live only on the server. A low-confidence merge says
   so in the status line. If the server can't be reached, Open Library is asked
   directly. Both fields stay editable; fix odd titles before submitting.
+- **UPC** (some mass-market paperbacks have only a retail UPC, often with a
+  2- or 5-digit add-on, on the cover) → the IBP server
+  (`GET /api/books/upc/<upc+add-on>`) finds its ISBN (UPCitemdb, or what
+  volunteers have taught it) and the title and author fill in as for an ISBN.
+  One UPC can be on several titles, so the status line always asks the
+  volunteer to check the title against the book. If the server doesn't know
+  the UPC (or the UPC lookup is down), it asks for the ISBN barcode inside the
+  front cover, or the ISBN / title and author typed in.
+  **Learning:** when an unknown UPC *with an add-on* is followed by an ISBN
+  scan (or typed ISBN) that looks up, the extension tells the server
+  (`PUT /api/books/upc/<code>`, in the background; a failure is only logged
+  to the console), so the next copy's UPC scan finds it. A bare UPC (no
+  add-on) is never learned, nor is a title typed by hand; Clear, another UPC
+  scan or a failed ISBN lookup forget the pending UPC.
 - **Package label** (`TEX-<inmate id>-<index>` Code128, printed by ibp-backend)
   or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
   (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
@@ -86,7 +100,9 @@ the extension relies on, but none of TDCJ's branding, made-up inmates only
 (any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
 the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
 confidence level, e.g. `9780451524935` is low; other ISBNs come from Open
-Library), and in-memory shipments (max 200; **Reset demo**
+Library), a stand-in `/api/books/upc` (`07014203450851499` is known,
+`000000000000` answers "unavailable", others are not found until taught by
+a PUT; reset with the demo), and in-memory shipments (max 200; **Reset demo**
 clears them; a restart wipes them). Only ISBNs the mock doesn't know leave
 it (to Open Library).
 
@@ -102,7 +118,7 @@ If the real portal's page changes, update the mock to match.
 
 ## Development
 
-`npm test` runs the ISBN/TDCJ parsing tests. `npm install && npm run e2e`
+`npm test` runs the ISBN/UPC/TDCJ parsing tests. `npm install && npm run e2e`
 starts the mock portal and drives the extension through a whole shipment in
 headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`). After editing,
 press reload on the extension's card in `chrome://extensions` and reload the portal page.
