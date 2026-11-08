@@ -42,6 +42,11 @@ await statusMatches(/found from UPC/);
 assert.equal(await page.$eval("#bookTitle", e => e.value), "Educated: A Memoir");
 assert.match(await st(), /Educated: A Memoir .*UPC 07014203450851499 as ISBN 9780399590504\. Check the title matches/);
 await clear();
+// A UPC whose ISBN is known but not the book asks for the title by hand.
+await scan("07014203450812");
+await statusMatches(/UPC 07014203450812 is ISBN 9780306406157, but the IBP server has no title for it\. Type the title and author\./);
+assert.equal(await page.evaluate(() => document.activeElement?.id), "bookTitle");
+await clear();
 // The UPC service being down says so.
 await scan("000000000000");
 await statusMatches(/UPC lookup is unavailable/);
@@ -117,6 +122,15 @@ assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low conf
 await scan("TEX-2345678-1");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
+// Label first, then a UPC: the "check the title" warning is still showing
+// while the inmate dialog is open.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await scan("TEX-3456789-1");
+await scan("07014203450851499");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.match(await st(), /^Check the inmate, .*Check the title matches the book: it came from a UPC\.$/);
+assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
 const extId = new URL(worker.url()).host;
