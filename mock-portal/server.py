@@ -125,6 +125,20 @@ def book_lookup(isbn: str):
             "source": source, "confidence": confidence}
 
 
+# Stand-in for ibp-backend's GET/PUT /api/books/upc/{code} (code = UPC-A +
+# add-on, 12/14/17 digits). The real one asks UPCitemdb and remembers what
+# volunteers teach it (only for codes with an add-on); here one code is known
+# and taught ones are kept in memory (reset with the demo). UPC 000000000000
+# (any add-on) answers 503, as when UPCitemdb is down or rate-limited.
+UPC_KNOWN = {"07014203450851499": "9780399590504"}  # Educated: A Memoir
+UPC_LEARNED: dict[str, str] = {}
+MAX_UPC_LEARNED = 200
+
+
+def upc_code_valid(code: str) -> bool:
+    return code.isdigit() and len(code) in (12, 14, 17)
+
+
 # Stand-in for ibp-backend's registration queue (GET /api/registration-queue)
 # and POST /api/requests/{code}/items/{item_id}/registrations, for batch mode.
 # A few demo books, reset with the demo; one is for inmate 00000000 (not found
@@ -364,6 +378,7 @@ class Handler(BaseHTTPRequestHandler):
             SHIPMENTS.clear()
             QUEUE[:] = demo_queue()
             REGISTRATIONS.clear()
+            UPC_LEARNED.clear()
             return self.redirect(BASE + "dashboard.action")
         if path in ("/privacy", "/privacy.html"):
             return self.send(page("IBP Book Portal Scanner privacy", PRIVACY))
@@ -373,6 +388,18 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file() and f.suffix in (".xpi", ".json"):
                 ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
                 return self.send(f.read_bytes(), ctype)
+        if path.startswith("/api/books/upc/"):
+            code = path.rsplit("/", 1)[1]
+            if not upc_code_valid(code):
+                return self.send(b'{"detail": "Not a valid UPC."}', "application/json", 422)
+            if code.startswith("0" * 12):
+                return self.send(b'{"detail": "UPC lookup unavailable."}', "application/json", 503)
+            source = "upcitemdb" if code in UPC_KNOWN else "volunteer"
+            isbn = UPC_KNOWN.get(code) or UPC_LEARNED.get(code)
+            found = book_lookup(isbn) if isbn else None
+            if found:
+                return self.send(json.dumps({**found, "upc_source": source}).encode(), "application/json")
+            return self.send(b'{"detail": "No ISBN known for this UPC."}', "application/json", 404)
         if path.startswith("/api/books/"):
             isbn = path.rsplit("/", 1)[1]
             if not isbn.isdigit() or len(isbn) != 13:
@@ -429,6 +456,29 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(length) or b"null")
         except ValueError:
             return None
+
+    def do_PUT(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path.startswith("/api/books/upc/"):
+            code = path.rsplit("/", 1)[1]
+            body = self.json_body()
+            isbn = body.get("isbn") if isinstance(body, dict) else None
+            if not upc_code_valid(code) or len(code) == 12 \
+                    or not isinstance(isbn, str) or not isbn.isdigit() or len(isbn) != 13:
+                return self.send(b'{"detail": "Need a UPC with add-on and an ISBN-13."}', "application/json", 422)
+            known = UPC_KNOWN.get(code) or UPC_LEARNED.get(code)
+            if known and known != isbn:
+                return self.send(b'{"detail": "UPC already mapped to another ISBN."}', "application/json", 409)
+            if code not in UPC_KNOWN:
+                UPC_LEARNED[code] = isbn
+                while len(UPC_LEARNED) > MAX_UPC_LEARNED:
+                    del UPC_LEARNED[next(iter(UPC_LEARNED))]
+            self.send_response(204)
+            self.end_headers()
+            return
+        self.send(b"Not found", "text/plain", 404)
 
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
