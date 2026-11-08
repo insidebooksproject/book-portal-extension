@@ -131,6 +131,22 @@ await scan("07014203450851499");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.match(await st(), /^Check the inmate, .*Check the title matches the book: it came from a UPC\.$/);
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
+// A known UPC, then an old label the server doesn't know: the error keeps
+// the warning, and it's still there when the volunteer types the TDCJ # and
+// presses Search Inmate themselves.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await scan("07014203450851499");
+await statusMatches(/found from UPC/);
+await scan("268000");
+await statusMatches(/no request 268000/);
+assert.match(await st(), /Check the title matches the book: it came from a UPC\.$/);
+await page.type("#tdcj", "03456789");
+await page.waitForFunction(() => !document.getElementById("button_search_inmate").disabled, { timeout: 5000 });
+await page.click("#button_search_inmate");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.match(await st(), /no request 268000.*Check the title matches the book: it came from a UPC\.$/);
+assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
 const extId = new URL(worker.url()).host;
