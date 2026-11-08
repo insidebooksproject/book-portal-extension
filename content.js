@@ -22,6 +22,18 @@
   let haveBook = false;
   let haveInmate = false;
   let lookupSeq = 0;
+  // A UPC (with add-on) the IBP server didn't know. If the next book scan is
+  // an ISBN that looks up, the server is told that's this UPC's ISBN.
+  let pendingUpc = null;
+  // The title came from a UPC lookup (a UPC can be on several titles).
+  // status() adds UPC_CHECK to every status line up to the submit, so the
+  // volunteer sees it while checking the inmate; any new book scan, Clear or
+  // hand edit drops it.
+  let bookFromUpc = false;
+  const UPC_CHECK = "Check the title matches the book: it came from a UPC.";
+  const HAS_UPC_CHECK = /Check the title matches the book/;
+  const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
+    "or type the title and author.";
 
   // --- UI -----------------------------------------------------------------
   const panel = document.createElement("div");
@@ -39,6 +51,7 @@
   const statusEl = panel.querySelector("#ibp-scan-status");
 
   function status(text, kind = "info") {
+    if (bookFromUpc && text && !HAS_UPC_CHECK.test(text)) text += ` ${UPC_CHECK}`;
     statusEl.textContent = text;
     statusEl.dataset.kind = kind;
   }
@@ -85,6 +98,9 @@
 
   async function handleIsbn(isbn) {
     const seq = ++lookupSeq;
+    const learnUpc = pendingUpc;
+    pendingUpc = null;
+    bookFromUpc = false;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -106,6 +122,59 @@
     haveBook = true;
     const unsure = res.book.confidence === "low" ? " Low confidence: check the title and author." : "";
     status(`Book: ${res.book.title} (${res.book.source}).${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
+    if (learnUpc) recordUpc(learnUpc, isbn);
+    maybeSearch();
+  }
+
+  // Teach the server a UPC's ISBN, in the background: whatever happens, the
+  // volunteer carries on.
+  function recordUpc(code, isbn) {
+    chrome.runtime.sendMessage({ type: "recordUpc", code, isbn }).then(
+      (r) => { if (!r?.ok) console.warn(`IBP: couldn't save UPC ${code} → ISBN ${isbn}: ${r?.error}`); },
+      (e) => console.warn(`IBP: couldn't save UPC ${code} → ISBN ${isbn}: ${e.message || e}`),
+    );
+  }
+
+  // A retail UPC (some mass-market paperbacks have no ISBN barcode on the
+  // cover): ask the IBP server which ISBN it is. A UPC can be shared by
+  // several titles, so the volunteer is always asked to check the title.
+  async function handleUpc(scan) {
+    const code = upcCode(scan);
+    const seq = ++lookupSeq;
+    pendingUpc = null;
+    bookFromUpc = false;
+    haveBook = false;
+    setValue(titleEl, "");
+    setValue(authorEl, "");
+    status(`Looking up UPC ${code}…`);
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({ type: "lookupUpc", code });
+    } catch (e) {
+      res = { ok: false, reason: "unavailable", error: String(e.message || e) };
+    }
+    if (seq !== lookupSeq) return; // a newer scan superseded this one
+    if (!res?.ok) {
+      if (res?.reason === "nobook") {
+        status(`UPC ${code} is ISBN ${res.isbn}, but the IBP server has no title for it. Type the title and author.`, "error");
+        titleEl.focus();
+      } else if (res?.reason === "notfound") {
+        if (upcLearnable(code)) pendingUpc = code;
+        status(`That's the book's UPC, not its ISBN, and the IBP server doesn't know its ISBN yet. ${FIND_ISBN}`, "error");
+      } else if (res?.reason === "invalid") {
+        status(`That's the book's UPC, not its ISBN, and the IBP server can't look it up. ${FIND_ISBN}`, "error");
+      } else {
+        status(`That's the book's UPC, not its ISBN, and the UPC lookup is unavailable (${res?.error}). ${FIND_ISBN}`, "error");
+      }
+      return;
+    }
+    setValue(titleEl, res.book.title.slice(0, MAXLEN));
+    setValue(authorEl, res.book.author.slice(0, MAXLEN));
+    haveBook = true;
+    bookFromUpc = true;
+    status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}. ` +
+      "Check the title matches the book in hand: one UPC can be on several titles." +
+      `${haveInmate ? "" : " Now scan the package label."}`, "ok");
     maybeSearch();
   }
 
@@ -168,15 +237,15 @@
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
     else if (scan.kind === "legacy") handleLegacy(scan.requestId);
-    else if (scan.kind === "upc") {
-      status("That's the book's UPC, not its ISBN. Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; or type the title and author.", "error");
-    }
+    else if (scan.kind === "upc") handleUpc(scan);
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
   });
 
   panel.querySelector("#ibp-scan-clear").addEventListener("click", () => {
     lookupSeq++;
     legacySeq++;
+    pendingUpc = null;
+    bookFromUpc = false;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
@@ -184,7 +253,10 @@
   });
 
   // Hand-typed title or TDCJ # also count.
-  titleEl.addEventListener("input", () => { haveBook = titleEl.value.trim() !== ""; });
+  titleEl.addEventListener("input", (e) => {
+    haveBook = titleEl.value.trim() !== "";
+    if (e.isTrusted) bookFromUpc = false; // typed by the volunteer, not set by a lookup
+  });
   tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
 
   // After a dialog closes (submit reloads the page; cancel doesn't), go back

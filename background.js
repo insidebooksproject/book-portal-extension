@@ -1,4 +1,4 @@
-// Looks up title/author for an ISBN, and the inmate for an old package label.
+// Looks up title/author for an ISBN (or a UPC), and the inmate for an old package label.
 // Runs in the service worker because content scripts can't make cross-origin
 // requests.
 //
@@ -107,11 +107,79 @@ async function lookupIsbn(isbn, senderUrl) {
   }
 }
 
+// Some mass-market paperbacks carry only a retail UPC (+ add-on) on the
+// cover. The IBP server maps it to an ISBN (GET /api/books/upc/{code}, code =
+// UPC + add-on) via UPCitemdb or what volunteers have taught it. Returns
+// {ok: true, isbn, upcSource, book} or {ok: false, reason, error}, reason
+// "notfound" (no ISBN known), "nobook" (with isbn: its ISBN is known, but not
+// the book), "invalid" or "unavailable" (server or UPC service down). No Open Library fallback: it doesn't know UPCs.
+async function lookupUpc(code, senderUrl) {
+  try {
+    const res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
+      signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 404) {
+      // "no_book": the UPC's ISBN is known but there are no book details
+      // for it. Anything else (including no body) is "no_isbn".
+      const d = await res.json().catch(() => null);
+      if (d?.reason === "no_book" && /^\d{13}$/.test(d.isbn || "")) {
+        return { ok: false, reason: "nobook", isbn: d.isbn, error: "no book details for its ISBN" };
+      }
+      return { ok: false, reason: "notfound", error: "no ISBN known" };
+    }
+    if (res.status === 422) return { ok: false, reason: "invalid", error: "not a valid UPC" };
+    if (!res.ok) return { ok: false, reason: "unavailable", error: `IBP server HTTP ${res.status}` };
+    const b = await res.json();
+    return {
+      ok: true,
+      isbn: b.isbn,
+      upcSource: b.upc_source || null,
+      book: {
+        title: b.title,
+        author: b.author || "",
+        source: SOURCE_NAMES[b.source] || b.source,
+        confidence: b.confidence || null,
+      },
+    };
+  } catch (e) {
+    return {
+      ok: false, reason: "unavailable",
+      error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`,
+    };
+  }
+}
+
+// Teach the IBP server a UPC's ISBN (PUT /api/books/upc/{code}, 204), after
+// a UPC it didn't know was followed by an ISBN that looked up. Returns
+// {ok: true} or {ok: false, error}; 409 means it already maps to another ISBN.
+async function recordUpc(code, isbn, senderUrl) {
+  try {
+    const res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isbn }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) return { ok: true };
+    return { ok: false, error: `IBP server HTTP ${res.status}` };
+  } catch (e) {
+    return { ok: false, error: `can't reach the IBP server (${e.message || e})` };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const senderUrl = sender.url || sender.tab?.url;
   if (msg?.type === "lookupIsbn") {
     lookupIsbn(msg.isbn, senderUrl).then(sendResponse);
     return true; // async response
+  }
+  if (msg?.type === "lookupUpc") {
+    lookupUpc(msg.code, senderUrl).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "recordUpc") {
+    recordUpc(msg.code, msg.isbn, senderUrl).then(sendResponse);
+    return true;
   }
   if (msg?.type === "lookupLegacy") {
     lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
