@@ -25,6 +25,12 @@
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
   // an ISBN that looks up, the server is told that's this UPC's ISBN.
   let pendingUpc = null;
+  // The title came from a UPC lookup (a UPC can be on several titles). Kept
+  // in every status line up to the submit, so the volunteer sees it while
+  // checking the inmate; any new book scan, Clear or hand edit drops it.
+  let bookFromUpc = false;
+  const UPC_CHECK = "Check the title matches the book: it came from a UPC.";
+  const upcNote = () => (bookFromUpc ? ` ${UPC_CHECK}` : "");
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -84,7 +90,7 @@
         "at least 3 characters, and vendor and date must be set.", "error");
       return;
     }
-    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
+    status(`Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).${upcNote()}`, "ok");
     searchBtn.click();
   }
 
@@ -92,6 +98,7 @@
     const seq = ++lookupSeq;
     const learnUpc = pendingUpc;
     pendingUpc = null;
+    bookFromUpc = false;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -133,6 +140,7 @@
     const code = upcCode(scan);
     const seq = ++lookupSeq;
     pendingUpc = null;
+    bookFromUpc = false;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -158,6 +166,7 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
+    bookFromUpc = true;
     status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}. ` +
       "Check the title matches the book in hand: one UPC can be on several titles." +
       `${haveInmate ? "" : " Now scan the package label."}`, "ok");
@@ -169,7 +178,7 @@
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
-    status(`${label}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
+    status(`${label}${haveBook ? `.${upcNote()}` : ". Now scan the ISBN."}`, "ok");
     maybeSearch();
   }
 
@@ -231,6 +240,7 @@
     lookupSeq++;
     legacySeq++;
     pendingUpc = null;
+    bookFromUpc = false;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
@@ -238,7 +248,10 @@
   });
 
   // Hand-typed title or TDCJ # also count.
-  titleEl.addEventListener("input", () => { haveBook = titleEl.value.trim() !== ""; });
+  titleEl.addEventListener("input", (e) => {
+    haveBook = titleEl.value.trim() !== "";
+    if (e.isTrusted) bookFromUpc = false; // typed by the volunteer, not set by a lookup
+  });
   tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
 
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
@@ -265,7 +278,7 @@
       if (e.key === "Enter" && now - lastKey < 100) {
         e.preventDefault();
         e.stopPropagation();
-        status("Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.", "error");
+        status(`Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.${upcNote()}`, "error");
       }
       if (e.key.length === 1) lastKey = now;
     }, true);
