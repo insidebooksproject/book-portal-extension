@@ -129,8 +129,11 @@ def book_lookup(isbn: str):
 # add-on, 12/14/17 digits). The real one asks UPCitemdb and remembers what
 # volunteers teach it (only for codes with an add-on); here one code is known
 # and taught ones are kept in memory (reset with the demo). UPC 000000000000
-# (any add-on) answers 503, as when UPCitemdb is down or rate-limited.
+# (any add-on) answers 503, as when UPCitemdb is down or rate-limited; 404s
+# say why in "reason" ("no_isbn", or "no_book" with the ISBN).
 UPC_KNOWN = {"07014203450851499": "9780399590504"}  # Educated: A Memoir
+# Maps to an ISBN with no book details: 404 with reason "no_book".
+UPC_NO_BOOK = {"07014203450812": "9780306406157"}
 UPC_LEARNED: dict[str, str] = {}
 MAX_UPC_LEARNED = 200
 
@@ -395,11 +398,15 @@ class Handler(BaseHTTPRequestHandler):
             if code.startswith("0" * 12):
                 return self.send(b'{"detail": "UPC lookup unavailable."}', "application/json", 503)
             source = "upcitemdb" if code in UPC_KNOWN else "volunteer"
-            isbn = UPC_KNOWN.get(code) or UPC_LEARNED.get(code)
-            found = book_lookup(isbn) if isbn else None
+            isbn = UPC_KNOWN.get(code) or UPC_NO_BOOK.get(code) or UPC_LEARNED.get(code)
+            if not isbn:
+                return self.send(b'{"detail": "No ISBN known for this UPC.", "reason": "no_isbn"}',
+                                 "application/json", 404)
+            found = None if code in UPC_NO_BOOK else book_lookup(isbn)
             if found:
                 return self.send(json.dumps({**found, "upc_source": source}).encode(), "application/json")
-            return self.send(b'{"detail": "No ISBN known for this UPC."}', "application/json", 404)
+            body = {"detail": "No book details for this UPC's ISBN.", "reason": "no_book", "isbn": isbn}
+            return self.send(json.dumps(body).encode(), "application/json", 404)
         if path.startswith("/api/books/"):
             isbn = path.rsplit("/", 1)[1]
             if not isbn.isdigit() or len(isbn) != 13:
@@ -468,10 +475,10 @@ class Handler(BaseHTTPRequestHandler):
             if not upc_code_valid(code) or len(code) == 12 \
                     or not isinstance(isbn, str) or not isbn.isdigit() or len(isbn) != 13:
                 return self.send(b'{"detail": "Need a UPC with add-on and an ISBN-13."}', "application/json", 422)
-            known = UPC_KNOWN.get(code) or UPC_LEARNED.get(code)
+            known = UPC_KNOWN.get(code) or UPC_NO_BOOK.get(code) or UPC_LEARNED.get(code)
             if known and known != isbn:
                 return self.send(b'{"detail": "UPC already mapped to another ISBN."}', "application/json", 409)
-            if code not in UPC_KNOWN:
+            if code not in UPC_KNOWN and code not in UPC_NO_BOOK:
                 UPC_LEARNED[code] = isbn
                 while len(UPC_LEARNED) > MAX_UPC_LEARNED:
                     del UPC_LEARNED[next(iter(UPC_LEARNED))]
