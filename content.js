@@ -25,12 +25,13 @@
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
   // an ISBN that looks up, the server is told that's this UPC's ISBN.
   let pendingUpc = null;
-  // The title came from a UPC lookup (a UPC can be on several titles). Kept
-  // in every status line up to the submit, so the volunteer sees it while
-  // checking the inmate; any new book scan, Clear or hand edit drops it.
+  // The title came from a UPC lookup (a UPC can be on several titles).
+  // status() adds UPC_CHECK to every status line up to the submit, so the
+  // volunteer sees it while checking the inmate; any new book scan, Clear or
+  // hand edit drops it.
   let bookFromUpc = false;
   const UPC_CHECK = "Check the title matches the book: it came from a UPC.";
-  const upcNote = () => (bookFromUpc ? ` ${UPC_CHECK}` : "");
+  const HAS_UPC_CHECK = /Check the title matches the book/;
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -50,6 +51,7 @@
   const statusEl = panel.querySelector("#ibp-scan-status");
 
   function status(text, kind = "info") {
+    if (bookFromUpc && text && !HAS_UPC_CHECK.test(text)) text += ` ${UPC_CHECK}`;
     statusEl.textContent = text;
     statusEl.dataset.kind = kind;
   }
@@ -90,7 +92,7 @@
         "at least 3 characters, and vendor and date must be set.", "error");
       return;
     }
-    status(`Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).${upcNote()}`, "ok");
+    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
     searchBtn.click();
   }
 
@@ -181,7 +183,7 @@
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
-    status(`${label}${haveBook ? `.${upcNote()}` : ". Now scan the ISBN."}`, "ok");
+    status(`${label}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
     maybeSearch();
   }
 
@@ -281,7 +283,7 @@
       if (e.key === "Enter" && now - lastKey < 100) {
         e.preventDefault();
         e.stopPropagation();
-        status(`Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.${upcNote()}`, "error");
+        status("Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.", "error");
       }
       if (e.key.length === 1) lastKey = now;
     }, true);
