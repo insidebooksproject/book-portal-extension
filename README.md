@@ -18,7 +18,10 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   One UPC can be on several titles, so the status line always asks the
   volunteer to check the title against the book. If the server doesn't know
   the UPC (or the UPC lookup is down), it asks for the ISBN barcode inside the
-  front cover, or the ISBN / title and author typed in.
+  front cover, or the ISBN / title and author typed in. If the server knows
+  the UPC's ISBN but has no title for it, it says so and asks for the title
+  and author by hand. The title check stays in the status line while the
+  inmate dialog is open, until a new book scan, Clear or a hand edit.
   **Learning:** when an unknown UPC *with an add-on* is followed by an ISBN
   scan (or typed ISBN) that looks up, the extension tells the server
   (`PUT /api/books/upc/<code>`, in the background; a failure is only logged
@@ -101,7 +104,7 @@ the extension relies on, but none of TDCJ's branding, made-up inmates only
 the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
 confidence level, e.g. `9780451524935` is low; other ISBNs come from Open
 Library), a stand-in `/api/books/upc` (`07014203450851499` is known,
-`000000000000` answers "unavailable", others are not found until taught by
+`07014203450812` has an ISBN but no book, `000000000000` answers "unavailable", others are not found until taught by
 a PUT; reset with the demo), and in-memory shipments (max 200; **Reset demo**
 clears them; a restart wipes them). Only ISBNs the mock doesn't know leave
 it (to Open Library).
