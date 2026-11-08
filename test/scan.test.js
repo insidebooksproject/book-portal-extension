@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, upcValid, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -98,4 +98,19 @@ test("a typed ISBN-13 missing a digit is not taken as a UPC", () => {
   const r = classifyScan("978030640615");
   assert.equal(r.kind, "invalid");
   assert.match(r.reason, /13/);
+});
+
+test("UPC lookup codes are the UPC plus its add-on", () => {
+  assert.equal(upcCode(classifyScan("036000291452")), "036000291452");
+  assert.equal(upcCode(classifyScan("03600029145212")), "03600029145212");
+  assert.equal(upcCode(classifyScan("003600029145200799")), "03600029145200799");
+});
+
+test("only UPCs with an add-on can be learned", () => {
+  assert.ok(!upcLearnable("036000291452"));
+  assert.ok(upcLearnable("03600029145212"));
+  assert.ok(upcLearnable("03600029145200799"));
+  assert.ok(!upcLearnable("0360002914521"));
+  assert.ok(!upcLearnable("036000291452123"));
+  assert.ok(!upcLearnable(""));
 });

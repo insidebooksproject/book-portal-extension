@@ -118,6 +118,19 @@ function classifyScan(raw, { scanned = false } = {}) {
   return { kind: "invalid", reason: "not an ISBN or TDCJ number" };
 }
 
+// The code the IBP server looks a UPC up by: the UPC-A plus any add-on
+// (12, 14 or 17 digits).
+function upcCode({ upc, addon = "" }) {
+  return upc + addon;
+}
+
+// Whether the IBP server will learn a UPC's ISBN from a volunteer (PUT
+// /api/books/upc/{code}): only codes with an add-on, since a bare UPC is
+// often shared by many titles from one publisher.
+function upcLearnable(code) {
+  return /^\d{12}(\d{2}|\d{5})$/.test(code);
+}
+
 // Turn ibp-backend's answer for an old label into a TDCJ # or a reason.
 // `inmate` is {jurisdiction, id, first_name, last_name, action} (action: the
 // legacy request's, "Filled" or "Tossed"), or null if no such request.
@@ -138,5 +151,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, upcValid, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }
