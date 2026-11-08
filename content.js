@@ -153,7 +153,10 @@
     }
     if (seq !== lookupSeq) return; // a newer scan superseded this one
     if (!res?.ok) {
-      if (res?.reason === "notfound") {
+      if (res?.reason === "nobook") {
+        status(`UPC ${code} is ISBN ${res.isbn}, but the IBP server has no title for it. Type the title and author.`, "error");
+        titleEl.focus();
+      } else if (res?.reason === "notfound") {
         if (upcLearnable(code)) pendingUpc = code;
         status(`That's the book's UPC, not its ISBN, and the IBP server doesn't know its ISBN yet. ${FIND_ISBN}`, "error");
       } else if (res?.reason === "invalid") {

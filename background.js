@@ -111,14 +111,22 @@ async function lookupIsbn(isbn, senderUrl) {
 // cover. The IBP server maps it to an ISBN (GET /api/books/upc/{code}, code =
 // UPC + add-on) via UPCitemdb or what volunteers have taught it. Returns
 // {ok: true, isbn, upcSource, book} or {ok: false, reason, error}, reason
-// "notfound" (no ISBN known), "invalid" or "unavailable" (server or UPC
-// service down). No Open Library fallback: it doesn't know UPCs.
+// "notfound" (no ISBN known), "nobook" (with isbn: its ISBN is known, but not
+// the book), "invalid" or "unavailable" (server or UPC service down). No Open Library fallback: it doesn't know UPCs.
 async function lookupUpc(code, senderUrl) {
   try {
     const res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
       signal: AbortSignal.timeout(20000),
     });
-    if (res.status === 404) return { ok: false, reason: "notfound", error: "no ISBN known" };
+    if (res.status === 404) {
+      // "no_book": the UPC's ISBN is known but there are no book details
+      // for it. Anything else (including no body) is "no_isbn".
+      const d = await res.json().catch(() => null);
+      if (d?.reason === "no_book" && /^\d{13}$/.test(d.isbn || "")) {
+        return { ok: false, reason: "nobook", isbn: d.isbn, error: "no book details for its ISBN" };
+      }
+      return { ok: false, reason: "notfound", error: "no ISBN known" };
+    }
     if (res.status === 422) return { ok: false, reason: "invalid", error: "not a valid UPC" };
     if (!res.ok) return { ok: false, reason: "unavailable", error: `IBP server HTTP ${res.status}` };
     const b = await res.json();
