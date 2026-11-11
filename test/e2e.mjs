@@ -53,8 +53,13 @@ assert.deepEqual(await page.evaluate(() => {
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
+    // Date Ordered → TDCJ # is spaced like Title → Author.
+    evenRows: (() => {
+      const row = (id) => document.getElementById(id).closest(".form-row").getBoundingClientRect();
+      return Math.round(row("tdcj").top - row("dateOrdered").bottom) === Math.round(row("bookAuthor").top - row("bookTitle").bottom);
+    })(),
   };
-}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true });
+}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, evenRows: true });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

@@ -397,6 +397,14 @@
   // must be entered before searching" hint and the "-OR-" row): the TDCJ #
   // field and the Search Inmate button are all volunteers need.
   const inmateBox = sidEl?.closest("#div_inmate_search");
+  // The portal spaces rows with a gap inside each block (book, inmate); with
+  // the heading hidden, nothing separates the blocks, so give the TDCJ # row
+  // the same gap above it.
+  const bookRows = titleEl.closest(".form-container");
+  const inmateRows = tdcjEl.closest(".form-container");
+  if (bookRows && inmateRows && bookRows !== inmateRows) {
+    inmateRows.style.marginTop = getComputedStyle(bookRows).rowGap;
+  }
   if (inmateBox) {
     inmateBox.querySelector("h2")?.classList.add("ibp-hidden");
     for (const row of inmateBox.querySelectorAll(".form-row")) {
