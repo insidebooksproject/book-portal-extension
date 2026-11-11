@@ -59,14 +59,14 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   and both rows are hidden (the portal still reads the fields). If the
   portal's vendor list ever loses Inside Book Project, Vendor shows again so
   it can be picked by hand, and a red warning in the scan panel says so.
-- **Layout:** the scan box sits beside the form (it wraps below in a narrow
-  window), and the extension hides the portal's SID # row, the "-OR-" row,
-  the "Search Inmate" heading and hint, and the required-field instructions
-  and moves Logout beside the heading. The rows show as Title, Author, TDCJ
-  #, then Search Inmate (a display-only reorder; Tab still follows the
-  portal's order), so the whole form and Search Inmate fit on a laptop
-  screen without scrolling. IBP doesn't use SID numbers; the confirm dialog
-  hides its SID line too.
+- **Layout:** the scan box sits above the form, as wide as its rows, and the
+  extension hides the portal's SID # row, the "-OR-" row, the "Search
+  Inmate" heading and hint, and the required-field instructions and moves
+  Logout beside the heading. The rows show as Title, Author, TDCJ #, then
+  Search Inmate (a display-only reorder; the extension makes Tab follow it,
+  see Keyboard), so the whole form and Search Inmate fit on a laptop screen
+  without scrolling. IBP doesn't use SID numbers; the confirm dialog hides
+  its SID line too.
 - **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
   Search Inmate and around (the order they're shown; the panel's Clear and
   Resource Guide buttons are skipped), Esc goes back to the scan box (in the

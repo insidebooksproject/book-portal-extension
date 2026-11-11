@@ -42,14 +42,15 @@ assert.deepEqual(await page.evaluate(() => {
     dialogSid: getComputedStyle(document.getElementById("inmateSID").closest(".form-row")).display,
   };
 }), { sidRow: false, or: false, heading: false, hint: false, tdcj: true, search: true, dialogSid: "none" });
-// The scan panel sits beside the form, not above it, the instructions are
+// The scan panel sits above the form, as wide as it, the instructions are
 // hidden, and Search Inmate is on screen without scrolling.
 assert.deepEqual(await page.evaluate(() => {
   const form = document.getElementById("saveShipmentEntry").getBoundingClientRect();
   const panel = document.getElementById("ibp-scan-panel").getBoundingClientRect();
   const search = document.getElementById("button_search_inmate").getBoundingClientRect();
   return {
-    beside: panel.left >= form.right && panel.top < form.bottom,
+    above: panel.bottom <= form.top && Math.round(panel.left) === Math.round(form.left) &&
+      Math.round(panel.width) === Math.round(form.width),
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
@@ -66,7 +67,7 @@ assert.deepEqual(await page.evaluate(() => {
       return sorted && gap("bookAuthor", "tdcj") === even;
     })(),
   };
-}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
+}), { above: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

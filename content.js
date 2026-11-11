@@ -52,24 +52,25 @@
   panel.id = "ibp-scan-panel";
   panel.innerHTML = `
     <label for="ibp-scan-input">Scan ISBN and package label (or TDCJ #)</label>
-    <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
-    <div class="ibp-buttons">
+    <div class="ibp-scan-row">
+      <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
       <button type="button" id="ibp-scan-clear">Clear</button>
       <button type="button" id="ibp-resource-guide">Resource Guide</button>
     </div>
     <div id="ibp-scan-status" role="status"></div>
     <div id="ibp-scan-warning" class="ibp-hidden" role="alert"></div>
   `;
-  // The panel goes in a column beside the form (the portal's form only uses
-  // the left half of the page), so it adds no height and Search Inmate stays
-  // on a laptop screen. Narrow windows wrap it below the form.
+  // The panel goes above the form, as wide as its rows: scan, then see the
+  // fields fill in below, top to bottom. With the page trimmed (compactPage,
+  // reorderRows) Search Inmate still fits on a laptop screen.
   const form = titleEl.closest("form");
   const layout = document.createElement("div");
   layout.id = "ibp-layout";
   form.parentNode.insertBefore(layout, form);
-  layout.append(form, panel);
+  layout.append(panel, form);
   compactPage(form);
   reorderRows(form);
+  if (form.style.width) layout.style.width = form.style.width;
 
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");

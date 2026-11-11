@@ -1,18 +1,11 @@
-/* The portal's form is 500px wide; the scan panel takes the space beside it
-   and wraps below it in a narrow window. */
+/* The scan panel above the form, as wide as the form's rows (content.js). */
 #ibp-layout {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 1em 1.5em;
-}
-#ibp-layout > form {
-  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 1em;
   max-width: 100%;
 }
 #ibp-scan-panel {
-  flex: 1 1 18em;
-  max-width: 30em;
   box-sizing: border-box;
   padding: 0.75em 1em;
   border: 2px solid #1f5fa8;
@@ -25,17 +18,16 @@
   font-weight: bold;
   margin-bottom: 0.4em;
 }
-#ibp-scan-input {
-  font-size: 1.2rem;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 0.2em 0.4em;
-}
-#ibp-scan-panel .ibp-buttons {
+.ibp-scan-row {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5em;
-  margin-top: 0.5em;
+}
+#ibp-scan-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.2rem;
+  padding: 0.2em 0.4em;
 }
 /* The portal's form rows as one column, reordered (content.js reorderRows). */
 form.ibp-rows {
@@ -55,9 +47,12 @@ form.ibp-rows {
 .ibp-heading-row > div {
   margin: 0 !important;
 }
+/* Two lines tall even when empty, so the form below doesn't jump as
+   messages change length. */
 #ibp-scan-status {
   margin-top: 0.5em;
-  min-height: 1.2em;
+  line-height: 1.4;
+  min-height: 2.8em;
 }
 #ibp-scan-status[data-kind="ok"] { color: #155724; }
 #ibp-scan-status[data-kind="error"] { color: #a12020; font-weight: bold; }
