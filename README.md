@@ -53,6 +53,13 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   plain reload doesn't bring it back. It's kept in the tab's
   `sessionStorage` across the reload after each submit (cleared when the tab
   closes).
+- **Sent from this tab:** a table to the right of the form (below it in a
+  narrow window) lists the shipments the portal confirmed from this tab,
+  newest first (the last 10, with the session's count): time, inmate and
+  TDCJ #, title. Rows for the TDCJ # in the form are highlighted. If the book
+  in the form already went to that TDCJ # this session, the inmate dialog
+  shows a red warning (the portal can't undo a shipment). Kept in the tab's
+  `sessionStorage` (cleared when the tab closes), like the carry-over.
 - **Resource Guide** button → title "Resource Guide", author "Inside Books
   Project" (the guide has no ISBN); it counts as the book scan.
 - Vendor is always **Inside Book Project** and Date Ordered always today,

@@ -44,6 +44,16 @@
   const SUBMITTING_KEY = "ibp-submitting";
   const LAST_KEY = "ibp-last-inmate";
   const books = (n) => `${n} book${n === 1 ? "" : "s"}`;
+  // Shipments the portal confirmed from this tab, newest first, kept in the
+  // tab's sessionStorage like the carry-over. The panel beside the form lists
+  // the last HISTORY_SHOWN; the inmate dialog warns about a book already sent
+  // to the same inmate (the portal can't undo a shipment).
+  const HISTORY_KEY = "ibp-history";
+  const HISTORY_MAX = 200;
+  const HISTORY_SHOWN = 10;
+  const sessionHistory = () => readSession(HISTORY_KEY) ?? [];
+  const sameTitle = (a, b) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -71,6 +81,14 @@
   compactPage(form);
   reorderRows(form);
   if (form.style.width) layout.style.width = form.style.width;
+  // The session's history goes in the space to the right (below in a narrow
+  // window).
+  const pageRow = document.createElement("div");
+  pageRow.id = "ibp-page";
+  layout.before(pageRow);
+  const historyEl = document.createElement("aside");
+  historyEl.id = "ibp-history";
+  pageRow.append(layout, historyEl);
 
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");
@@ -380,7 +398,42 @@
   tdcjEl.addEventListener("input", (e) => {
     haveInmate = tdcjEl.value.trim() !== "";
     if (e.isTrusted) sameInmate = null; // typed by the volunteer
+    renderHistory();
   });
+
+  // The history table: rows for the TDCJ # in the form are highlighted.
+  function renderHistory() {
+    const rows = sessionHistory();
+    const current = tdcjEl.value.trim();
+    const el = (tag, text, cls) => {
+      const e = document.createElement(tag);
+      if (text != null) e.textContent = text;
+      if (cls) e.className = cls;
+      return e;
+    };
+    const heading = el("div", `Sent from this tab${rows.length ? ` (${rows.length})` : ""}`, "ibp-history-title");
+    if (!rows.length) {
+      historyEl.replaceChildren(heading, el("div", "Nothing yet. Shipments show here once the portal confirms them.", "ibp-history-empty"));
+      return;
+    }
+    const table = el("table");
+    const head = table.createTHead().insertRow();
+    for (const h of ["Time", "Inmate", "Title"]) head.append(el("th", h));
+    const body = table.createTBody();
+    for (const r of rows.slice(0, HISTORY_SHOWN)) {
+      const tr = body.insertRow();
+      if (current && r.tdcj === current) tr.className = "ibp-current";
+      const inmate = `${r.name} (${r.tdcj})`;
+      for (const text of [clock(r.time), inmate, r.title]) {
+        const td = el("td", text);
+        td.title = text; // the full text when it's cut short
+        tr.append(td);
+      }
+    }
+    const parts = [heading, table];
+    if (rows.length > HISTORY_SHOWN) parts.push(el("div", `Showing the last ${HISTORY_SHOWN}.`, "ibp-history-empty"));
+    historyEl.replaceChildren(...parts);
+  }
 
   // --- Keyboard -----------------------------------------------------------
   // Tab and Shift+Tab go through the fields in the order they're shown
@@ -443,12 +496,23 @@
     const note = document.createElement("p");
     note.id = "ibp-same-inmate";
     note.className = "ibp-hidden";
+    // A book already sent to this inmate from this tab gets a warning too.
+    const dupNote = document.createElement("p");
+    dupNote.id = "ibp-duplicate";
+    dupNote.className = "ibp-hidden";
     const heading = detail.querySelector("h3");
-    if (heading) heading.after(note);
-    else detail.prepend(note);
+    if (heading) heading.after(dupNote, note);
+    else detail.prepend(dupNote, note);
 
     new MutationObserver(() => {
       if (!detail.open) return;
+      const tdcj = tdcjEl.value.trim();
+      const dup = sessionHistory().find((h) => h.tdcj === tdcj && sameTitle(h.title, titleEl.value));
+      dupNote.classList.toggle("ibp-hidden", !dup);
+      if (dup) {
+        dupNote.textContent = `Already sent from this tab: “${dup.title}” to ${dup.name} at ${clock(dup.time)}. ` +
+          "The portal can't undo a shipment: press Cancel unless a second copy is meant.";
+      }
       note.classList.toggle("ibp-hidden", !sameInmate);
       if (sameInmate) {
         note.textContent = `Same inmate as the last book (${books(sameInmate.count)} so far). ` +
@@ -460,7 +524,11 @@
     // Remember who's being submitted, for the carry-over after the reload.
     submitBtn.addEventListener("click", () => {
       const tdcj = tdcjEl.value.trim();
-      if (tdcj) writeSession(SUBMITTING_KEY, { tdcj, name: $("inmateName")?.textContent.trim() || "" });
+      if (tdcj) {
+        writeSession(SUBMITTING_KEY, {
+          tdcj, name: $("inmateName")?.textContent.trim() || "", title: titleEl.value.trim(), time: Date.now(),
+        });
+      }
     }, true);
 
     // A barcode scanned while the dialog is open ends in Enter, which would
@@ -514,7 +582,8 @@
   if ($("div_shipment_confirmation_message") && submitted?.tdcj) {
     const last = readSession(LAST_KEY);
     const count = last?.tdcj === submitted.tdcj ? last.count + 1 : 1;
-    sameInmate = { ...submitted, count };
+    writeSession(HISTORY_KEY, [submitted, ...sessionHistory()].slice(0, HISTORY_MAX));
+    sameInmate = { tdcj: submitted.tdcj, name: submitted.name, count };
     writeSession(LAST_KEY, sameInmate);
     setValue(tdcjEl, sameInmate.tdcj);
     haveInmate = true;
@@ -523,5 +592,6 @@
   } else {
     writeSession(LAST_KEY, null);
   }
+  renderHistory();
   input.focus();
 })();

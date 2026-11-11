@@ -54,6 +54,12 @@ assert.deepEqual(await page.evaluate(() => {
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
+    // The session's history sits to the right of the scan panel and form.
+    history: (() => {
+      const h = document.getElementById("ibp-history").getBoundingClientRect();
+      return h.left >= panel.right && h.top === panel.top &&
+        /Nothing yet/.test(document.getElementById("ibp-history").textContent);
+    })(),
     // Title, Author, TDCJ #, then the buttons, spaced like the portal's own
     // rows; Vendor and Date Ordered are hidden.
     vendorDate: [bookVendor, dateOrdered].map((e) => e.closest(".form-row").checkVisibility()),
@@ -67,7 +73,7 @@ assert.deepEqual(await page.evaluate(() => {
       return sorted && gap("bookAuthor", "tdcj") === even;
     })(),
   };
-}), { above: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
+}), { above: true, history: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
 // Before anything is scanned, and after Clear, the status line prompts.
 assert.equal(await page.$eval("#ibp-scan-status", (e) => e.textContent), "Scan a book, or the package label.");
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
@@ -174,6 +180,14 @@ await new Promise((r) => setTimeout(r, 200));
 await page.keyboard.press("Enter");
 await page.waitForNavigation();
 assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 2 books so far\. /);
+// The history lists both, newest first, highlighted as the inmate in the form.
+const historyRows = () => page.$$eval("#ibp-history tbody tr", (trs) => trs.map((tr) =>
+  [tr.className, ...[...tr.cells].slice(1).map((td) => td.textContent)]));
+assert.deepEqual(await historyRows(), [
+  ["ibp-current", "DOE, JOHN (01234567)", "1984"],
+  ["ibp-current", "DOE, JOHN (01234567)", "Crime and Punishment"],
+]);
+assert.match(await page.$eval("#ibp-history .ibp-history-title", (e) => e.textContent), /\(2\)$/);
 // The next package's label ends it: a new inmate, and no same-inmate note.
 await scan("TEX-2345678-1");
 assert.equal(await st(), "TDCJ # 02345678. Now scan the ISBN.");
@@ -181,6 +195,16 @@ await scan("9780140449136");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
 assert.equal(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility()), false);
+assert.equal(await page.$eval("#ibp-duplicate", (e) => e.checkVisibility()), false);
+assert.deepEqual((await historyRows()).map((r) => r[0]), ["", ""]); // no longer the inmate in the form
+// The same book again for the first inmate: the dialog warns it's a duplicate.
+await page.keyboard.press("Escape");
+await page.waitForFunction(() => document.activeElement?.id === "ibp-scan-input", { timeout: 5000 });
+await scan("TEX-1234567-3");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "DOE, JOHN");
+assert.match(await page.$eval("#ibp-duplicate", (e) => e.checkVisibility() && e.textContent),
+  /^Already sent from this tab: “Crime and Punishment” to DOE, JOHN at .*press Cancel unless a second copy is meant\.$/);
 // A reload of the confirmation page doesn't carry the inmate over again.
 await page.reload();
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
