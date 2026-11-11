@@ -22,13 +22,19 @@ const worker = await browser.waitForTarget((t) => t.type() === "service_worker",
 const page = await browser.newPage();
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// The SID # field (and its label) is hidden and left out of the legend.
+// The SID # row, the "-OR-" row and the dialog's SID line are hidden, and
+// SID is left out of the hint.
 await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
-assert.deepEqual(await page.evaluate(() => ({
-  sid: getComputedStyle(document.getElementById("sid")).display,
-  label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
-  legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
-})), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
+assert.deepEqual(await page.evaluate(() => {
+  const shown = (el) => el.checkVisibility();
+  const rows = [...document.querySelectorAll("#div_inmate_search .form-row")];
+  return {
+    sidRow: shown(document.getElementById("sid").closest(".form-row")),
+    or: shown(rows.find((r) => r.textContent.trim() === "-OR-")),
+    dialogSid: getComputedStyle(document.getElementById("inmateSID").closest(".form-row")).display,
+    hint: document.querySelector("#div_inmate_search i").textContent,
+  };
+}), { sidRow: false, or: false, dialogSid: "none", hint: "TDCJ # must be entered before searching" });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

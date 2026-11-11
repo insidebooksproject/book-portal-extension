@@ -287,34 +287,61 @@ def entry(confirmation: str = "", kept: dict | None = None) -> bytes:
         f'<div id="div_shipment_confirmation_message" class="confirm">{html.escape(confirmation)}</div>'
         if confirmation else ""
     )
+    # Markup follows the real page (checked 2026-11-11): label/input rows,
+    # SID # and TDCJ # rows split by "-OR-", and the inmate dialog's rows.
     return page("BookPortal Shipment Entry", f"""
-<h1>Add New Shipment</h1>
-<div class="toolbar"><a class="btn" href="dashboard.action">Dashboard</a></div>
+<h1>Shipment Entry</h1>
+<div><a class="btn" href="dashboard.action">Dashboard</a></div>
 {confirm}
+<div id="div_shipment_book_details">
 <form id="saveShipmentEntry" name="saveShipmentEntry" action="saveShipmentEntry" method="post">
-  <fieldset>
-    <legend>Book</legend>
-    <label for="bookTitle">Title:</label>
-    <input type="text" id="bookTitle" name="shipment.book.title" maxlength="100" value="{val('title')}">
-    <label for="bookAuthor">Author:</label>
-    <input type="text" id="bookAuthor" name="shipment.book.author" maxlength="100" value="{val('author')}">
-    <label for="bookVendor">Vendor:</label>
-    <select id="bookVendor" name="shipment.book.vendor">{options}</select>
-    <input type="text" id="otherVendorInput" style="display:none" placeholder="Vendor name">
-    <label for="dateOrdered">Date Ordered:</label>
-    <input type="date" id="dateOrdered" name="shipment.dateOrdered" value="{val('dateOrdered')}">
-  </fieldset>
-  <fieldset>
-    <legend>{"Search Another Inmate by" if kept else "Inmate"} (enter SID # or TDCJ #)</legend>
-    <label for="sid">SID #:</label>
-    <input type="text" id="sid" name="inmate.sid" maxlength="8">
-    <label for="tdcj">TDCJ #:</label>
-    <input type="text" id="tdcj" name="inmate.tdcj" maxlength="8">
-  </fieldset>
-  <!-- Disabled until every required field is valid (mock.js), like the real page. -->
-  <button type="submit" id="button_search_inmate" class="btn" disabled>Search Inmate</button>
-  {'<a class="btn" href="dashboard.action">No More Recipients to Add</a>' if kept else '<a href="dashboard.action">Cancel</a>'}
+  <div class="instructions">
+    <span><span class="req">*</span> <i>Indicates Required Field</i></span><br><br>
+    <span><i>Complete all required Shipment Entry fields before searching for an inmate.</i></span>
+  </div>
+  <div class="form-container validationDiv">
+    <div class="form-row">
+      <label for="bookTitle" class="form-label requiredFieldLabel">Title:</label>
+      <div class="inputAndError"><input type="text" id="bookTitle" class="form-input" name="shipment.book.title" maxlength="100" placeholder="Book title" value="{val('title')}"></div>
+    </div>
+    <div class="form-row">
+      <label for="bookAuthor" class="form-label requiredFieldLabel">Author:</label>
+      <div class="inputAndError"><input type="text" id="bookAuthor" class="form-input" name="shipment.book.author" maxlength="100" placeholder="Book author" value="{val('author')}"></div>
+    </div>
+    <div class="form-row">
+      <label for="bookVendor" class="form-label requiredFieldLabel">Vendor:</label>
+      <span class="vendor-container">
+        <select id="bookVendor" class="form-input" name="shipment.book.vendor">{options}</select>
+        <input type="text" id="otherVendorInput" class="form-input" style="display:none" placeholder="Vendor name">
+      </span>
+    </div>
+    <div class="form-row">
+      <label for="dateOrdered" class="form-label requiredFieldLabel">Date Ordered:</label>
+      <input type="date" id="dateOrdered" class="form-input" name="shipment.dateOrdered" value="{val('dateOrdered')}">
+    </div>
+  </div>
+  <span id="div_inmate_search">
+    <div class="form-container">
+      <h2>{"Search Another Inmate" if kept else "Search Inmate"}</h2>
+      <span><i>SID # or TDCJ # must be entered before searching</i></span>
+      <div class="form-row">
+        <label for="sid" class="form-label">SID #:</label>
+        <div class="inputAndError"><input type="text" id="sid" class="form-input" name="inmate.sid" maxlength="8" placeholder="Inmate SID #"></div>
+      </div>
+      <div class="form-row">-OR-</div>
+      <div class="form-row">
+        <label for="tdcj" class="form-label">TDCJ #:</label>
+        <div class="inputAndError"><input type="text" id="tdcj" class="form-input" name="inmate.tdcj" maxlength="8" placeholder="Inmate TDCJ #"></div>
+      </div>
+      <div class="buttons">
+        <!-- Disabled until every required field is valid (mock.js), like the real page. -->
+        <button type="submit" id="button_search_inmate" class="btn" disabled>Search Inmate</button>
+        {'<a class="btn" href="dashboard.action">No More Recipients to Add</a>' if kept else '<a class="btn" href="dashboard.action">Cancel</a>'}
+      </div>
+    </div>
+  </span>
 </form>
+</div>
 
 <dialog id="dialog_no_inmate_found">
   <p>No inmate was found matching that SID # / TDCJ #.</p>
@@ -322,15 +349,17 @@ def entry(confirmation: str = "", kept: dict | None = None) -> bytes:
 </dialog>
 
 <dialog id="dialog_inmate_detail">
-  <h3>Confirm Inmate</h3>
-  <dl>
-    <dt>Name</dt><dd id="inmateName"></dd>
-    <dt>SID #</dt><dd id="inmateSID"></dd>
-    <dt>TDCJ #</dt><dd id="inmateTDCJ"></dd>
-    <dt>Unit</dt><dd id="inmateUnit"></dd>
-  </dl>
-  <button type="submit" id="cancel_inmate_detail" class="btn secondary">Cancel</button>
-  <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
+  <div class="form-container">
+    <h3>Inmate Details</h3>
+    <div class="form-row"><b>Name:</b><span id="inmateName" class="form-input"></span></div>
+    <div class="form-row"><b>SID #:</b><span id="inmateSID" class="form-input"></span></div>
+    <div class="form-row"><b>TDCJ #:</b><span id="inmateTDCJ" class="form-input"></span></div>
+    <div class="form-row"><b>Unit:</b><span id="inmateUnit" class="form-input"></span></div>
+    <div class="buttons">
+      <button type="submit" id="cancel_inmate_detail" class="btn secondary">Cancel</button>
+      <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
+    </div>
+  </div>
 </dialog>
 
 <form id="form_submit_shipment_entry" action="{BASE}submitShipmentEntry.action" method="post">

@@ -297,10 +297,20 @@
     setValue(titleEl, "");
     setValue(authorEl, "");
   }
-  // The SID # field is hidden (content.css); drop it from the fieldset's
-  // "(enter SID # or TDCJ #)" legend too, and make sure it's empty.
-  const sidLegend = sidEl?.closest("fieldset")?.querySelector("legend");
-  if (sidLegend) sidLegend.textContent = sidLegend.textContent.replace(/SID #\s*(or|\/)\s*/i, "");
+  // The SID # row is hidden (content.css); hide the "-OR-" row after it and
+  // drop SID from the "SID # or TDCJ # must be entered" hint too, and make
+  // sure the field is empty.
+  const inmateBox = sidEl?.closest("#div_inmate_search, fieldset");
+  if (inmateBox) {
+    for (const row of inmateBox.querySelectorAll(".form-row")) {
+      if (row.textContent.trim() === "-OR-") row.classList.add("ibp-hidden");
+    }
+    const walker = document.createTreeWalker(inmateBox, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const t = walker.currentNode;
+      t.textContent = t.textContent.replace(/SID #\s*(or|\/)\s*/i, "");
+    }
+  }
   if (sidEl) setValue(sidEl, "");
   setDefaults();
   input.focus();

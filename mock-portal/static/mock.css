@@ -44,9 +44,16 @@ th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
 th { background: #eee; }
 td.empty { color: #777; text-align: center; }
 .hint { color: #555; font-size: 13px; }
-fieldset { margin: 0 0 12px; border: 1px solid #ccc; border-radius: 4px; }
-fieldset label { display: block; margin-top: 8px; font-weight: bold; }
-fieldset input, fieldset select { width: 100%; max-width: 420px; padding: 4px; font: inherit; box-sizing: border-box; }
+/* Shipment entry: label/input rows like the real page. */
+.instructions { margin-bottom: 16px; }
+.req { color: #a00; }
+.form-container { width: 500px; max-width: 100%; }
+.form-row { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.form-label, .form-row > b { flex: 0 0 82px; font-weight: bold; }
+.requiredFieldLabel::after { content: " *"; color: #a00; }
+input.form-input, select.form-input { flex: 1; min-width: 0; width: 100%; padding: 4px; font: inherit; box-sizing: border-box; }
+.inputAndError, .vendor-container { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.buttons { display: flex; gap: 8px; margin-top: 12px; padding-left: 94px; }
 .confirm { background: #e3f4e6; border: 1px solid #8bc79a; padding: 8px 12px; margin-bottom: 12px; border-radius: 4px; }
 dialog { border: 1px solid #999; border-radius: 6px; min-width: 320px; }
 dialog dt { font-weight: bold; }
