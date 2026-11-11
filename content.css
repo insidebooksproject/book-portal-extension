@@ -1,22 +1,51 @@
+/* The portal's form is 500px wide; the scan panel takes the space beside it
+   and wraps below it in a narrow window. */
+#ibp-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1em 1.5em;
+}
+#ibp-layout > form {
+  flex: 0 0 auto;
+  max-width: 100%;
+}
 #ibp-scan-panel {
-  margin: 0 0 1em;
+  flex: 1 1 18em;
+  max-width: 30em;
+  box-sizing: border-box;
   padding: 0.75em 1em;
   border: 2px solid #1f5fa8;
   border-radius: 6px;
   background: #eef4fb;
   font-size: 1rem;
 }
-#ibp-scan-panel label {
+#ibp-scan-panel > label {
+  display: block;
   font-weight: bold;
-  margin-right: 0.5em;
+  margin-bottom: 0.4em;
 }
 #ibp-scan-input {
   font-size: 1.2rem;
-  width: 16em;
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.2em 0.4em;
 }
-#ibp-scan-clear {
-  margin-left: 0.5em;
+#ibp-scan-panel .ibp-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-top: 0.5em;
+}
+/* The heading with the portal's button row (Logout) beside it, not below. */
+.ibp-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+.ibp-heading-row > div {
+  margin: 0 !important;
 }
 #ibp-scan-status {
   margin-top: 0.5em;

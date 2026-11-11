@@ -20,6 +20,8 @@ const browser = await puppeteer.launch({
 // is up); a page loaded earlier can miss its content script and CSS.
 const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
 const page = await browser.newPage();
+// A 1366x768 laptop's browser window shows about this much of the page.
+await page.setViewport({ width: 1366, height: 640 });
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
 // The SID # row, the "-OR-" row and the dialog's SID line are hidden, and
@@ -35,6 +37,19 @@ assert.deepEqual(await page.evaluate(() => {
     hint: document.querySelector("#div_inmate_search i").textContent,
   };
 }), { sidRow: false, or: false, dialogSid: "none", hint: "TDCJ # must be entered before searching" });
+// The scan panel sits beside the form, not above it, the instructions are
+// hidden, and Search Inmate is on screen without scrolling.
+assert.deepEqual(await page.evaluate(() => {
+  const form = document.getElementById("saveShipmentEntry").getBoundingClientRect();
+  const panel = document.getElementById("ibp-scan-panel").getBoundingClientRect();
+  const search = document.getElementById("button_search_inmate").getBoundingClientRect();
+  return {
+    beside: panel.left >= form.right && panel.top < form.bottom,
+    instructions: document.querySelector(".instructions").checkVisibility(),
+    searchOnScreen: search.bottom <= innerHeight,
+    headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
+  };
+}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);

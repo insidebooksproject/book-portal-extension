@@ -41,11 +41,20 @@
   panel.innerHTML = `
     <label for="ibp-scan-input">Scan ISBN and package label (or TDCJ #)</label>
     <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
-    <button type="button" id="ibp-scan-clear">Clear</button>
+    <div class="ibp-buttons">
+      <button type="button" id="ibp-scan-clear">Clear</button>
+    </div>
     <div id="ibp-scan-status" role="status"></div>
   `;
+  // The panel goes in a column beside the form (the portal's form only uses
+  // the left half of the page), so it adds no height and Search Inmate stays
+  // on a laptop screen. Narrow windows wrap it below the form.
   const form = titleEl.closest("form");
-  form.parentNode.insertBefore(panel, form);
+  const layout = document.createElement("div");
+  layout.id = "ibp-layout";
+  form.parentNode.insertBefore(layout, form);
+  layout.append(form, panel);
+  compactPage(form);
 
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");
@@ -61,6 +70,24 @@
     el.value = value;
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  // Trim the portal's page so the whole form fits on a laptop screen: hide
+  // the "* Indicates Required Field / Complete all required ... fields"
+  // lines, and put the button row under the heading (Logout on the real
+  // portal) beside the heading.
+  function compactPage(form) {
+    for (const el of form.children) {
+      if (/Indicates Required Field/i.test(el.textContent) && !el.contains(titleEl)) el.classList.add("ibp-hidden");
+    }
+    const heading = form.closest(".panel, main")?.querySelector("h1");
+    const row = heading?.nextElementSibling;
+    if (row?.tagName === "DIV" && row.children.length && [...row.children].every((c) => c.matches("a.btn"))) {
+      const top = document.createElement("div");
+      top.className = "ibp-heading-row";
+      heading.before(top);
+      top.append(heading, row);
+    }
   }
 
   function setDefaults() {
