@@ -218,13 +218,13 @@ const tab = async (shift = false) => {
   return focused();
 };
 assert.equal(await focused(), "ibp-scan-input");
-// The hidden Vendor and Date Ordered are skipped (and Search Inmate while
-// it's disabled).
+// The hidden Vendor and Date Ordered and the panel's buttons are skipped
+// (and Search Inmate while it's disabled).
 assert.deepEqual([await tab(), await tab(), await tab(), await tab(), await tab(true)],
-  ["bookTitle", "bookAuthor", "tdcj", "ibp-scan-clear", "tdcj"]);
+  ["bookTitle", "bookAuthor", "tdcj", "ibp-scan-input", "tdcj"]);
 await page.keyboard.press("Escape");
 assert.equal(await focused(), "ibp-scan-input");
-assert.equal(await tab(true), "ibp-resource-guide"); // wraps around (Search Inmate is disabled)
+assert.equal(await tab(true), "tdcj"); // wraps around (Search Inmate is disabled; the panel's buttons are skipped)
 await page.keyboard.press("Escape");
 await tab();
 await page.keyboard.type("A Book Typed By Hand");

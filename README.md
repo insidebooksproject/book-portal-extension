@@ -68,12 +68,12 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   screen without scrolling. IBP doesn't use SID numbers; the confirm dialog
   hides its SID line too.
 - **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
-  Search Inmate → Clear → Resource Guide and around (the order they're
-  shown), Esc goes back to the scan box (in the inmate dialog it's Cancel,
-  which also returns there), and Enter in Title, Author or TDCJ # after a
-  hand edit carries on: it searches if the book and inmate are in, or goes
-  back to the scan box for what's missing. A short TDCJ # typed there gets
-  its leading zeros.
+  Search Inmate and around (the order they're shown; the panel's Clear and
+  Resource Guide buttons are skipped), Esc goes back to the scan box (in the
+  inmate dialog it's Cancel, which also returns there), and Enter in Title,
+  Author or TDCJ # after a hand edit carries on: it searches if the book and
+  inmate are in, or goes back to the scan box for what's missing. A short
+  TDCJ # typed there gets its leading zeros.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.

@@ -382,9 +382,10 @@
   // and wrapping around; Esc goes back to the scan box. Neither applies while
   // a portal dialog is open (there Esc is Cancel, which also returns here).
   const otherVendorEl = $("otherVendorInput");
-  const tabOrder = () => [input, titleEl, authorEl, tdcjEl, vendorEl, otherVendorEl, dateEl, searchBtn,
-    panel.querySelector("#ibp-scan-clear"), panel.querySelector("#ibp-resource-guide")]
+  const tabOrder = () => [input, titleEl, authorEl, tdcjEl, vendorEl, otherVendorEl, dateEl, searchBtn]
     .filter((el) => el && !el.disabled && el.checkVisibility());
+  // The panel's buttons are for the mouse; Tab skips them.
+  for (const b of panel.querySelectorAll("button")) b.tabIndex = -1;
   const dialogOpen = () => [...document.querySelectorAll("dialog")].some((d) => d.open);
   document.addEventListener("keydown", (e) => {
     if (dialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
