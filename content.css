@@ -1,3 +1,46 @@
+/* The scan panel and form on the left, the session's history on the right
+   (below it in a narrow window). */
+#ibp-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1em 1.5em;
+}
+#ibp-history {
+  flex: 1 1 16em;
+  min-width: 16em;
+  font-size: 0.875rem;
+}
+#ibp-history .ibp-history-title {
+  font-weight: bold;
+  font-size: 1rem;
+  margin-bottom: 0.4em;
+}
+#ibp-history .ibp-history-empty {
+  color: #555;
+  margin-top: 0.4em;
+}
+#ibp-history table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+#ibp-history th,
+#ibp-history td {
+  text-align: left;
+  padding: 0.25em 0.4em;
+  border: 0;
+  border-bottom: 1px solid #dde3ea;
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ibp-history th:first-child { width: 4.5em; }
+#ibp-history th:nth-child(2) { width: 45%; }
+#ibp-history th { border-bottom-color: #9aa5b1; }
+#ibp-history tr.ibp-current td { background: #fff3cd; }
+
 /* The scan panel above the form, as wide as the form's rows (content.js). */
 #ibp-layout {
   display: flex;
@@ -89,6 +132,41 @@ label[for="sid"],
   margin: 0.5em 0;
   padding: 0.5em 0.75em;
   max-width: 28em;
+  border: 2px solid #d39e00;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #533f03;
+  font-weight: bold;
+}
+
+/* In the inmate dialog: this book already went to this inmate from this tab. */
+#ibp-duplicate {
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+  max-width: 28em;
+  border: 2px solid #a12020;
+  border-radius: 6px;
+  background: #fbeaea;
+  color: #a12020;
+  font-weight: bold;
+}
+
+/* In the inmate dialog: the book being sent, under the inmate's details. */
+#ibp-dialog-book {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  padding-top: 0.5em;
+  border-top: 1px solid #ccc;
+}
+#ibp-dialog-book .form-input {
+  min-width: 0;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+}
+#ibp-dialog-book-check {
+  margin: 0;
+  padding: 0.4em 0.6em;
   border: 2px solid #d39e00;
   border-radius: 6px;
   background: #fff3cd;

@@ -53,6 +53,13 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   plain reload doesn't bring it back. It's kept in the tab's
   `sessionStorage` across the reload after each submit (cleared when the tab
   closes).
+- **Sent from this tab:** a table to the right of the form (below it in a
+  narrow window) lists the shipments the portal confirmed from this tab,
+  newest first (the last 10, with the session's count): time, inmate and
+  TDCJ #, title. Rows for the TDCJ # in the form are highlighted. If the book
+  in the form already went to that TDCJ # this session, the inmate dialog
+  shows a red warning (the portal can't undo a shipment). Kept in the tab's
+  `sessionStorage` (cleared when the tab closes), like the carry-over.
 - **Resource Guide** button → title "Resource Guide", author "Inside Books
   Project" (the guide has no ISBN); it counts as the book scan.
 - Vendor is always **Inside Book Project** and Date Ordered always today,
@@ -74,9 +81,11 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   Author or TDCJ # after a hand edit carries on: it searches if the book and
   inmate are in, or goes back to the scan box for what's missing. A short
   TDCJ # typed there gets its leading zeros.
-- With both in, it presses the portal's **Search Inmate**. The volunteer checks
-  the name and unit in the dialog and clicks **Submit Shipment for Inmate**
-  themselves. The extension never submits.
+- With both in, it presses the portal's **Search Inmate**. The volunteer
+  checks the name and unit in the dialog, and the book: the dialog covers
+  the form, so the extension adds the title and author (and any title
+  warning) under the inmate's details, and clicks **Submit Shipment for
+  Inmate** themselves. The extension never submits.
 
 ## Install
 
