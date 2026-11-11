@@ -251,6 +251,17 @@ await page.click("#ibp-resource-guide");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
   ["Resource Guide", "Inside Books Project", "04567890"]);
+// If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
+// in the panel says why. The mock's ?novendor=1 leaves IBP out.
+await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+assert.deepEqual(await page.evaluate(() => ({
+  vendorRow: bookVendor.closest(".form-row").checkVisibility(),
+  vendor: bookVendor.value,
+  dateRow: dateOrdered.closest(".form-row").checkVisibility(),
+  warning: document.getElementById("ibp-scan-warning").checkVisibility(),
+})), { vendorRow: true, vendor: "", dateRow: false, warning: true });
+assert.match(await page.$eval("#ibp-scan-warning", (e) => e.textContent), /no longer has “Inside Book Project”/);
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
 const extId = new URL(worker.url()).host;

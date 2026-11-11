@@ -58,7 +58,7 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 - Vendor is always **Inside Book Project** and Date Ordered always today,
   and both rows are hidden (the portal still reads the fields). If the
   portal's vendor list ever loses Inside Book Project, Vendor shows again so
-  it can be picked by hand.
+  it can be picked by hand, and a red warning in the scan panel says so.
 - **Layout:** the scan box sits beside the form (it wraps below in a narrow
   window), and the extension hides the portal's SID # row, the "-OR-" row,
   the "Search Inmate" heading and hint, and the required-field instructions

@@ -274,14 +274,14 @@ Fixed test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATE
 """)
 
 
-def entry(confirmation: str = "", kept: dict | None = None) -> bytes:
+def entry(confirmation: str = "", kept: dict | None = None, vendors: list[str] = VENDORS) -> bytes:
     # After a submit the real portal reloads this page with title, author and
     # date kept (for sending the same book to more recipients), vendor reset,
     # SID/TDCJ cleared, and "No More Recipients to Add" in place of Cancel.
     kept = kept or {}
     val = lambda k: html.escape(kept.get(k, ""), quote=True)
     options = '<option value="">-- Select Vendor--</option>' + "".join(
-        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in VENDORS
+        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in vendors
     ) + '<option value="--OTHER--">--OTHER--</option>'
     confirm = (
         f'<div id="div_shipment_confirmation_message" class="confirm">{html.escape(confirmation)}</div>'
@@ -405,6 +405,8 @@ class Handler(BaseHTTPRequestHandler):
             s = next((s for s in SHIPMENTS if str(s["id"]) == sid), None)
             if s:
                 return self.send(entry(f"Submission successful.  Confirmation #: {s['id']}", s))
+            if "novendor" in q:  # ?novendor=1, for testing: a vendor list without IBP
+                return self.send(entry(vendors=[v for v in VENDORS if v != "Inside Book Project"]))
             return self.send(entry())
         if path == BASE + "reset.action":
             SHIPMENTS.clear()

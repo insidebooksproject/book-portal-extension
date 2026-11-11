@@ -58,6 +58,7 @@
       <button type="button" id="ibp-resource-guide">Resource Guide</button>
     </div>
     <div id="ibp-scan-status" role="status"></div>
+    <div id="ibp-scan-warning" class="ibp-hidden" role="alert"></div>
   `;
   // The panel goes in a column beside the form (the portal's form only uses
   // the left half of the page), so it adds no height and Search Inmate stays
@@ -139,12 +140,19 @@
 
   // Vendor is always IBP and Date Ordered always today, so both are set and
   // their rows hidden (the portal still reads the fields). If the portal ever
-  // drops the IBP vendor, Vendor stays visible so it can still be picked.
+  // drops the IBP vendor, Vendor stays visible so it can still be picked,
+  // and a warning that stays in the scan panel says why.
   function setDefaults() {
     const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
     if (opt) {
       if (vendorEl.value !== opt.value) setValue(vendorEl, opt.value);
       hideField(vendorEl);
+    } else {
+      const warning = panel.querySelector("#ibp-scan-warning");
+      warning.textContent = `The portal's vendor list no longer has “${VENDOR}”, so the extension can't ` +
+        "fill in Vendor. Pick the vendor by hand in the Vendor field, and tell whoever looks after " +
+        "the IBP scanner extension.";
+      warning.classList.remove("ibp-hidden");
     }
     // The page blocks typing in the date field; setting .value works.
     if (dateEl) {
