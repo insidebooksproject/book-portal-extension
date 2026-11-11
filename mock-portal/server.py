@@ -218,10 +218,11 @@ def page(title: str, body: str) -> bytes:
 </head>
 <body>
 <header class="mock-banner"><span>MOCK BOOK PORTAL: for IBP demos and testing. Not TDCJ; nothing here is real or sent anywhere.</span></header>
-<main class="card">
+<div id="main-content" class="container"><div class="panel">
 {body}
-</main>
-<footer>Mock data only. Restarting the server clears all shipments.</footer>
+</div></div>
+<footer><p>Mock data only. Restarting the server clears all shipments.</p>
+<p>A stand-in for testing the IBP Book Portal Scanner extension; not affiliated with TDCJ.</p></footer>
 <script src="{BASE}static/mock.js"></script>
 </body>
 </html>""".encode()
@@ -341,11 +342,15 @@ def entry(confirmation: str = "", kept: dict | None = None, vendors: list[str] =
     </div>
   </span>
 </form>
+<div class="buttons"></div><!-- empty on the real page too -->
 </div>
 
 <dialog id="dialog_no_inmate_found">
-  <p>No inmate was found matching that SID # / TDCJ #.</p>
-  <button type="submit" id="button_close_no_inmate_match" class="btn">Close</button>
+  <div>
+    <span class="errorText">Error</span>
+    <span class="errorText">No Inmate found matching your search</span>
+  </div>
+  <div class="buttons"><button type="submit" id="button_close_no_inmate_match" class="btn">Close</button></div>
 </dialog>
 
 <dialog id="dialog_inmate_detail">
@@ -356,7 +361,7 @@ def entry(confirmation: str = "", kept: dict | None = None, vendors: list[str] =
     <div class="form-row"><b>TDCJ #:</b><span id="inmateTDCJ" class="form-input"></span></div>
     <div class="form-row"><b>Unit:</b><span id="inmateUnit" class="form-input"></span></div>
     <div class="buttons">
-      <button type="submit" id="cancel_inmate_detail" class="btn secondary">Cancel</button>
+      <button type="submit" id="cancel_inmate_detail" class="btn">Cancel</button>
       <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
     </div>
   </div>

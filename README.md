@@ -129,7 +129,10 @@ Firefox ignores `background.service_worker`).
 
 `mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
 pages, for demos and testing. It has the same form structure and element IDs
-the extension relies on, but none of TDCJ's branding, made-up inmates only
+the extension relies on, and the shipment page copies the real page's layout
+and styles (sizes, spacing, fonts, colours; measured 2026-11-11), so the
+extension lays out the same on both. It has none of TDCJ's branding (a
+striped MOCK banner the height of TDCJ's header instead), made-up inmates only
 (any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
 the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
 confidence level, e.g. `9780451524935` is low; other ISBNs come from Open

@@ -1,60 +1,93 @@
+/* Sizes, spacing, fonts and colours follow the real portal's computed styles
+   (measured 2026-11-11), so the extension lays out the same here as there.
+   The banner is the same height as the real page's header but is plainly a
+   mock: no TDCJ branding. Inputs and buttons keep the browser's own fonts
+   and borders, as on the real page. */
 body {
   margin: 0;
-  font: 15px/1.4 system-ui, sans-serif;
-  background: #f0f0f0;
-  color: #222;
+  font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+  font-size: 16px;
+  background: rgb(244, 246, 248);
+  color: rgb(31, 41, 55);
 }
 .mock-banner {
-  background: repeating-linear-gradient(45deg, #ffd23f, #ffd23f 14px, #222 14px, #222 28px);
+  box-sizing: border-box;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 10px;
-  text-align: center;
+  background: repeating-linear-gradient(45deg, #ffd23f, #ffd23f 14px, #222 14px, #222 28px);
 }
 .mock-banner span {
-  display: inline-block;
   background: #ffd23f;
   color: #000;
   font-weight: bold;
   padding: 2px 10px;
 }
-.card {
-  background: #fff;
-  max-width: 900px;
-  margin: 24px auto;
-  padding: 16px 24px 24px;
-  border-radius: 6px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+.container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px;
 }
-footer { text-align: center; color: #666; font-size: 13px; margin-bottom: 24px; }
-h1 { margin-top: 8px; }
-.toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+.panel {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: rgba(0, 0, 0, 0.08) 0 8px 28px;
+  padding: 20px;
+}
+/* The button row under the heading (Logout on the real page). */
+.panel > h1 + div {
+  display: flex;
+  justify-content: center;
+  margin-top: 10px;
+}
+.panel > h1 + div > a.btn:last-child { margin-left: auto; }
+footer {
+  padding: 16px;
+  text-align: center;
+  color: rgb(75, 85, 99);
+  font-size: 0.9em;
+}
 .btn {
   display: inline-block;
-  background: #555;
+  background: rgb(0, 94, 162);
   color: #fff;
-  border: 0;
-  border-radius: 4px;
-  padding: 6px 12px;
-  font: inherit;
+  border-radius: 6px;
+  padding: 10px 16px;
+  margin-right: 10px;
   text-decoration: none;
   cursor: pointer;
 }
-.btn.secondary { background: #999; }
+.btn:disabled { background: rgb(31, 45, 54); cursor: default; }
+.toolbar { display: flex; margin-bottom: 12px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
 th { background: #eee; }
 td.empty { color: #777; text-align: center; }
-.hint { color: #555; font-size: 13px; }
-/* Shipment entry: label/input rows like the real page. */
-.instructions { margin-bottom: 16px; }
-.req { color: #a00; }
+.hint { color: rgb(75, 85, 99); font-size: 14px; }
+
+/* Shipment entry. */
+#div_shipment_book_details { margin: 20px 0; padding: 5px; }
+.instructions { margin-bottom: 32px; }
+.req { color: rgb(147, 6, 34); }
 .form-container { display: flex; flex-direction: column; gap: 12px; width: 500px; max-width: 100%; }
+#div_inmate_search h2 { margin: 19.92px 0 0; }
 .form-row { display: flex; align-items: center; gap: 15px; }
-.form-label, .form-row > b { flex: 0 0 82px; font-weight: bold; }
-.requiredFieldLabel::after { content: " *"; color: #a00; }
-input.form-input, select.form-input { flex: 1; min-width: 0; width: 100%; padding: 4px; font: inherit; box-sizing: border-box; }
-.inputAndError, .vendor-container { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.buttons { display: flex; gap: 8px; margin-top: 15px; padding-left: 97px; }
+.form-label { width: 80px; flex: 0 0 auto; font-weight: bold; }
+.requiredFieldLabel::after { content: " *"; color: rgb(147, 6, 34); }
+.inputAndError { display: flex; flex-direction: column; flex: 1 1 auto; }
+.vendor-container { flex: 1 1 auto; }
+input.form-input { flex: 1 1 0%; padding: 5px; }
+select.form-input { width: 100%; padding: 5px; }
+#sid, #tdcj { text-align: center; }
+.buttons { display: flex; justify-content: center; margin-top: 15px; }
 .confirm { background: #e3f4e6; border: 1px solid #8bc79a; padding: 8px 12px; margin-bottom: 12px; border-radius: 4px; }
-dialog { border: 1px solid #999; border-radius: 6px; min-width: 320px; }
-dialog dt { font-weight: bold; }
-dialog dd { margin: 0 0 6px; }
+
+/* Dialogs. */
+dialog { border: 3px solid #000; color: #000; }
+dialog::backdrop { background: rgba(0, 0, 0, 0.1); }
+dialog .form-container { width: auto; }
+dialog span.form-input { padding: 5px; }
+#cancel_inmate_detail { background: rgb(147, 6, 34); }
+.errorText { display: block; }
