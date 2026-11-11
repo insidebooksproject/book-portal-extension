@@ -134,17 +134,36 @@ assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-in
 const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookVendor.value,
   more: [...document.querySelectorAll("a")].some((a) => a.textContent.includes("No More Recipients")) }));
 assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
-// Second shipment in a row: Search Inmate starts disabled and must still be pressed.
+// Next book, same inmate: the TDCJ # carries over and the status says so.
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "01234567");
+assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 1 book so far\. /);
+// Search Inmate starts disabled (no book yet) and must still be pressed.
 assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
-// The book is looked up on the (mock) IBP server; a low-confidence merge says so.
+// The book is looked up on the (mock) IBP server and searches the same
+// inmate; the dialog says it's the same inmate, and a low-confidence merge's
+// warning stays in the status line.
 await scan("9780451524935");
-await page.waitForFunction(() => /Low confidence/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
-assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low confidence/);
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "DOE, JOHN");
+assert.match(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility() && e.textContent),
+  /^Same inmate as the last book \(1 book so far\)/);
+assert.match(await st(), /^Same inmate as the last book \(DOE, JOHN\): .*Low confidence: check the title and author\.$/);
+await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+await new Promise((r) => setTimeout(r, 200));
+await page.keyboard.press("Enter");
+await page.waitForNavigation();
+assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 2 books so far\. /);
+// The next package's label ends it: a new inmate, and no same-inmate note.
 await scan("TEX-2345678-1");
+assert.equal(await st(), "TDCJ # 02345678. Now scan the ISBN.");
+await scan("9780140449136");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
-// The low-confidence warning is still there while the dialog is open.
-assert.match(await st(), /^Check the inmate, .*Low confidence: check the title and author\.$/);
+assert.equal(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility()), false);
+// A reload of the confirmation page doesn't carry the inmate over again.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "");
 // Label first, then a UPC: the "check the title" warning is still showing
 // while the inmate dialog is open.
 await page.reload();

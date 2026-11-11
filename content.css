@@ -69,3 +69,15 @@ label[for="sid"],
 .form-row:has(#inmateSID) {
   display: none !important;
 }
+
+/* In the inmate dialog: the inmate carried over from the last book. */
+#ibp-same-inmate {
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+  max-width: 28em;
+  border: 2px solid #d39e00;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #533f03;
+  font-weight: bold;
+}

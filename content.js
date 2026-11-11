@@ -33,6 +33,17 @@
   let bookCheck = null;
   const UPC_CHECK = { text: "Check the title matches the book: it came from a UPC.", re: /Check the title matches the book/ };
   const LOW_CHECK = { text: "Low confidence: check the title and author.", re: /Low confidence/ };
+  // Volunteers usually register several books for one inmate in a row, so
+  // after a submit the inmate carries over: the next book scan searches the
+  // same TDCJ #, and the inmate dialog says it's the same inmate. A label or
+  // TDCJ # scan, Clear or a hand edit of the TDCJ # ends it. The tab's
+  // sessionStorage (cleared when the tab closes) carries it across the reload
+  // that follows each submit: SUBMITTING_KEY is the inmate being submitted,
+  // LAST_KEY the last one submitted and their book count.
+  let sameInmate = null; // { tdcj, name, count }
+  const SUBMITTING_KEY = "ibp-submitting";
+  const LAST_KEY = "ibp-last-inmate";
+  const books = (n) => `${n} book${n === 1 ? "" : "s"}`;
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -92,6 +103,16 @@
     }
   }
 
+  function readSession(key) {
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  }
+  function writeSession(key, value) {
+    try {
+      if (value == null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(value));
+    } catch { /* storage blocked: no carry-over */ }
+  }
+
   function setDefaults() {
     if (!vendorEl.value) {
       const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
@@ -121,7 +142,10 @@
         "at least 3 characters, and vendor and date must be set.", "error");
       return;
     }
-    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
+    status(sameInmate
+      ? `Same inmate as the last book (${sameInmate.name}): check this book is for them, ` +
+        "then press Enter (or click “Submit Shipment for Inmate”)."
+      : "Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
     searchBtn.click();
   }
 
@@ -210,6 +234,7 @@
 
   function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`) {
     legacySeq++; // a pending old-label lookup must not overwrite this
+    sameInmate = null;
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
@@ -221,6 +246,7 @@
   let legacySeq = 0;
   async function handleLegacy(requestId) {
     const seq = ++legacySeq;
+    sameInmate = null;
     haveInmate = false;
     setValue(tdcjEl, "");
     status(`Old package label ${requestId}: looking it up on the IBP server…`);
@@ -276,6 +302,7 @@
     legacySeq++;
     pendingUpc = null;
     bookCheck = null;
+    sameInmate = null;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
@@ -301,7 +328,10 @@
     haveBook = titleEl.value.trim() !== "";
     if (e.isTrusted) bookCheck = null; // typed by the volunteer, not set by a lookup
   });
-  tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
+  tdcjEl.addEventListener("input", (e) => {
+    haveInmate = tdcjEl.value.trim() !== "";
+    if (e.isTrusted) sameInmate = null; // typed by the volunteer
+  });
 
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
   // to the scan box.
@@ -314,9 +344,30 @@
   const detail = $("dialog_inmate_detail");
   const submitBtn = $("button_submit_shipment_to_inmate");
   if (detail && submitBtn) {
+    // A carried-over inmate gets a warning in the dialog, so a book from the
+    // next package isn't submitted for the last package's inmate.
+    const note = document.createElement("p");
+    note.id = "ibp-same-inmate";
+    note.className = "ibp-hidden";
+    const heading = detail.querySelector("h3");
+    if (heading) heading.after(note);
+    else detail.prepend(note);
+
     new MutationObserver(() => {
-      if (detail.open) setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
+      if (!detail.open) return;
+      note.classList.toggle("ibp-hidden", !sameInmate);
+      if (sameInmate) {
+        note.textContent = `Same inmate as the last book (${books(sameInmate.count)} so far). ` +
+          "If this book is from another package, press Cancel and scan its label.";
+      }
+      setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
     }).observe(detail, { attributes: true, attributeFilter: ["open"] });
+
+    // Remember who's being submitted, for the carry-over after the reload.
+    submitBtn.addEventListener("click", () => {
+      const tdcj = tdcjEl.value.trim();
+      if (tdcj) writeSession(SUBMITTING_KEY, { tdcj, name: $("inmateName")?.textContent.trim() || "" });
+    }, true);
 
     // A barcode scanned while the dialog is open ends in Enter, which would
     // submit without anyone checking the inmate. Scanners type a burst of keys
@@ -357,5 +408,22 @@
   }
   if (sidEl) setValue(sidEl, "");
   setDefaults();
+
+  // Right after a successful submit (not on a later reload), carry the inmate
+  // over to the next book.
+  const submitted = readSession(SUBMITTING_KEY);
+  writeSession(SUBMITTING_KEY, null);
+  if ($("div_shipment_confirmation_message") && submitted?.tdcj) {
+    const last = readSession(LAST_KEY);
+    const count = last?.tdcj === submitted.tdcj ? last.count + 1 : 1;
+    sameInmate = { ...submitted, count };
+    writeSession(LAST_KEY, sameInmate);
+    setValue(tdcjEl, sameInmate.tdcj);
+    haveInmate = true;
+    status(`Same inmate: ${sameInmate.name} (TDCJ # ${sameInmate.tdcj}), ${books(count)} so far. ` +
+      "Scan the next book, or the next package's label.", "ok");
+  } else {
+    writeSession(LAST_KEY, null);
+  }
   input.focus();
 })();

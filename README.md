@@ -44,6 +44,15 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   (`00268213`) is always a TDCJ #. On the mock portal, the mock's own `/api`
   stands in for the server (IDs ending in 000 are not found, 999 federal, 998
   tossed).
+- **Same inmate for the next book:** volunteers usually register several
+  books for one inmate in a row, so after a submit the TDCJ # stays filled
+  in and the status line says who it is and how many books so far; the next
+  book scan searches that inmate again, and the inmate dialog shows a
+  warning that it's the same inmate as the last book. Scanning the next
+  package's label (or a TDCJ #), Clear, or editing the TDCJ # ends it, and a
+  plain reload doesn't bring it back. It's kept in the tab's
+  `sessionStorage` across the reload after each submit (cleared when the tab
+  closes).
 - **Resource Guide** button → title "Resource Guide", author "Inside Books
   Project" (the guide has no ISBN); it counts as the book scan.
 - Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
