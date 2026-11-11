@@ -392,18 +392,21 @@
     setValue(titleEl, "");
     setValue(authorEl, "");
   }
-  // The SID # row is hidden (content.css); hide the "-OR-" row after it and
-  // drop SID from the "SID # or TDCJ # must be entered" hint too, and make
-  // sure the field is empty.
-  const inmateBox = sidEl?.closest("#div_inmate_search, fieldset");
+  // The SID # row is hidden (content.css). Hide the rest of the inmate
+  // section's text too (the "Search Inmate" heading, the "SID # or TDCJ #
+  // must be entered before searching" hint and the "-OR-" row): the TDCJ #
+  // field and the Search Inmate button are all volunteers need.
+  const inmateBox = sidEl?.closest("#div_inmate_search");
   if (inmateBox) {
+    inmateBox.querySelector("h2")?.classList.add("ibp-hidden");
     for (const row of inmateBox.querySelectorAll(".form-row")) {
       if (row.textContent.trim() === "-OR-") row.classList.add("ibp-hidden");
     }
-    const walker = document.createTreeWalker(inmateBox, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const t = walker.currentNode;
-      t.textContent = t.textContent.replace(/SID #\s*(or|\/)\s*/i, "");
+    for (const i of inmateBox.querySelectorAll("i")) {
+      if (!/must be entered before searching/i.test(i.textContent)) continue;
+      const wrap = i.parentElement;
+      const onlyHint = wrap !== inmateBox && wrap.tagName === "SPAN" && wrap.children.length === 1;
+      (onlyHint ? wrap : i).classList.add("ibp-hidden");
     }
   }
   if (sidEl) setValue(sidEl, "");

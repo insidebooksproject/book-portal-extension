@@ -24,19 +24,24 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1366, height: 640 });
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// The SID # row, the "-OR-" row and the dialog's SID line are hidden, and
-// SID is left out of the hint.
+// The inmate section shows only the TDCJ # field and the buttons: the SID #
+// row, "-OR-", the heading and the hint are hidden, and so is the dialog's
+// SID line.
 await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
 assert.deepEqual(await page.evaluate(() => {
   const shown = (el) => el.checkVisibility();
-  const rows = [...document.querySelectorAll("#div_inmate_search .form-row")];
+  const box = document.getElementById("div_inmate_search");
+  const rows = [...box.querySelectorAll(".form-row")];
   return {
     sidRow: shown(document.getElementById("sid").closest(".form-row")),
     or: shown(rows.find((r) => r.textContent.trim() === "-OR-")),
+    heading: shown(box.querySelector("h2")),
+    hint: shown(box.querySelector("i")),
+    tdcj: shown(document.getElementById("tdcj")),
+    search: shown(document.getElementById("button_search_inmate")),
     dialogSid: getComputedStyle(document.getElementById("inmateSID").closest(".form-row")).display,
-    hint: document.querySelector("#div_inmate_search i").textContent,
   };
-}), { sidRow: false, or: false, dialogSid: "none", hint: "TDCJ # must be entered before searching" });
+}), { sidRow: false, or: false, heading: false, hint: false, tdcj: true, search: true, dialogSid: "none" });
 // The scan panel sits beside the form, not above it, the instructions are
 // hidden, and Search Inmate is on screen without scrolling.
 assert.deepEqual(await page.evaluate(() => {

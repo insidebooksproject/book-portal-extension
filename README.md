@@ -57,11 +57,11 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   Project" (the guide has no ISBN); it counts as the book scan.
 - Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
 - **Layout:** the scan box sits beside the form (it wraps below in a narrow
-  window), and the extension hides the portal's SID # row, the "-OR-" row
-  and the required-field instructions and moves Logout beside the heading,
-  so the whole form and Search Inmate fit on a laptop screen without
-  scrolling. IBP doesn't use SID numbers; the confirm dialog hides its SID
-  line too.
+  window), and the extension hides the portal's SID # row, the "-OR-" row,
+  the "Search Inmate" heading and hint, and the required-field instructions
+  and moves Logout beside the heading, so the whole form and Search Inmate
+  fit on a laptop screen without scrolling. IBP doesn't use SID numbers; the
+  confirm dialog hides its SID line too.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.
