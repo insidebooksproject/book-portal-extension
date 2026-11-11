@@ -168,6 +168,14 @@ await page.click("#button_search_inmate");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.match(await st(), /no request 268000.*Check the title matches the book: it came from a UPC\.$/);
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
+// The Resource Guide button fills the book; with the label in, it searches.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await scan("TEX-4567890-1");
+await page.click("#ibp-resource-guide");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
+  ["Resource Guide", "Inside Books Project", "04567890"]);
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
 const extId = new URL(worker.url()).host;

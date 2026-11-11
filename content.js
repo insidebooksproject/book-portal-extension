@@ -8,6 +8,7 @@
 (() => {
   const VENDOR = "Inside Book Project";
   const MAXLEN = 100; // portal's title/author maxlength
+  const RESOURCE_GUIDE = { title: "Resource Guide", author: "Inside Books Project" };
 
   const $ = (id) => document.getElementById(id);
   const titleEl = $("bookTitle");
@@ -43,6 +44,7 @@
     <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
     <div class="ibp-buttons">
       <button type="button" id="ibp-scan-clear">Clear</button>
+      <button type="button" id="ibp-resource-guide">Resource Guide</button>
     </div>
     <div id="ibp-scan-status" role="status"></div>
   `;
@@ -277,6 +279,20 @@
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
     input.focus();
+  });
+
+  // IBP's Resource Guide has no ISBN: the button fills it in as the book.
+  panel.querySelector("#ibp-resource-guide").addEventListener("click", () => {
+    lookupSeq++; // a pending book lookup must not overwrite it
+    pendingUpc = null;
+    bookFromUpc = false;
+    setValue(titleEl, RESOURCE_GUIDE.title);
+    setValue(authorEl, RESOURCE_GUIDE.author);
+    haveBook = true;
+    status(`Book: ${RESOURCE_GUIDE.title} (${RESOURCE_GUIDE.author}).` +
+      `${haveInmate ? "" : " Now scan the package label."}`, "ok");
+    input.focus();
+    maybeSearch();
   });
 
   // Hand-typed title or TDCJ # also count.

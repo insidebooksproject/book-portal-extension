@@ -43,6 +43,8 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   (`00268213`) is always a TDCJ #. On the mock portal, the mock's own `/api`
   stands in for the server (IDs ending in 000 are not found, 999 federal, 998
   tossed).
+- **Resource Guide** button → title "Resource Guide", author "Inside Books
+  Project" (the guide has no ISBN); it counts as the book scan.
 - Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
 - **Layout:** the scan box sits beside the form (it wraps below in a narrow
   window), and the extension hides the portal's SID # row, the "-OR-" row
