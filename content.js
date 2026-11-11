@@ -137,13 +137,29 @@
     [...rows, buttons].forEach((el, i) => { el.style.order = i + 1; });
   }
 
+  // Vendor is always IBP and Date Ordered always today, so both are set and
+  // locked: no clicking, no Tab stop, and a click on their label goes back
+  // to the scan box. If the portal ever drops the IBP vendor, Vendor stays
+  // unlocked so it can still be picked.
   function setDefaults() {
-    if (!vendorEl.value) {
-      const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
-      if (opt) setValue(vendorEl, opt.value);
+    const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
+    if (opt) {
+      if (vendorEl.value !== opt.value) setValue(vendorEl, opt.value);
+      lock(vendorEl);
     }
     // The page blocks typing in the date field; setting .value works.
-    if (dateEl && !dateEl.value) dateEl.value = todayIso();
+    if (dateEl) {
+      const today = todayIso();
+      if (dateEl.value !== today) dateEl.value = today;
+      lock(dateEl);
+    }
+  }
+  function lock(el) {
+    if (el.classList.contains("ibp-locked")) return;
+    el.classList.add("ibp-locked");
+    el.tabIndex = -1;
+    el.setAttribute("aria-readonly", "true");
+    el.addEventListener("focus", () => input.focus());
   }
 
   // The portal keeps Search Inmate disabled until its own validation, which
@@ -365,7 +381,7 @@
   const otherVendorEl = $("otherVendorInput");
   const tabOrder = () => [input, titleEl, authorEl, tdcjEl, vendorEl, otherVendorEl, dateEl, searchBtn,
     panel.querySelector("#ibp-scan-clear"), panel.querySelector("#ibp-resource-guide")]
-    .filter((el) => el && !el.disabled && el.checkVisibility());
+    .filter((el) => el && !el.disabled && !el.classList.contains("ibp-locked") && el.checkVisibility());
   const dialogOpen = () => [...document.querySelectorAll("dialog")].some((d) => d.open);
   document.addEventListener("keydown", (e) => {
     if (dialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;

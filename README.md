@@ -55,7 +55,9 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   closes).
 - **Resource Guide** button → title "Resource Guide", author "Inside Books
   Project" (the guide has no ISBN); it counts as the book scan.
-- Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
+- Vendor is always **Inside Book Project** and Date Ordered always today;
+  both are locked (greyed, no clicking, skipped by Tab). If the portal's
+  vendor list ever loses Inside Book Project, Vendor stays editable.
 - **Layout:** the scan box sits beside the form (it wraps below in a narrow
   window), and the extension hides the portal's SID # row, the "-OR-" row,
   the "Search Inmate" heading and hint, and the required-field instructions
@@ -64,12 +66,13 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   Inmate (a display-only reorder; Tab still follows the portal's order), so
   the whole form and Search Inmate fit on a laptop screen without scrolling.
   IBP doesn't use SID numbers; the confirm dialog hides its SID line too.
-- **Keyboard:** Tab and Shift+Tab go through the scan box and the fields in
-  the order they're shown (wrapping around), Esc goes back to the scan box
-  (in the inmate dialog it's Cancel, which also returns there), and Enter in
-  Title, Author or TDCJ # after a hand edit carries on: it searches if the
-  book and inmate are in, or goes back to the scan box for what's missing. A
-  short TDCJ # typed there gets its leading zeros.
+- **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
+  Search Inmate → Clear → Resource Guide and around (the order they're
+  shown, skipping the locked Vendor and Date Ordered), Esc goes back to the
+  scan box (in the inmate dialog it's Cancel, which also returns there), and
+  Enter in Title, Author or TDCJ # after a hand edit carries on: it searches
+  if the book and inmate are in, or goes back to the scan box for what's
+  missing. A short TDCJ # typed there gets its leading zeros.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.

@@ -218,8 +218,15 @@ const tab = async (shift = false) => {
   return focused();
 };
 assert.equal(await focused(), "ibp-scan-input");
+// Vendor and Date Ordered are locked and skipped (and Search Inmate while
+// it's disabled); clicking Vendor's label doesn't get into it either.
 assert.deepEqual([await tab(), await tab(), await tab(), await tab(), await tab(true)],
-  ["bookTitle", "bookAuthor", "tdcj", "bookVendor", "tdcj"]);
+  ["bookTitle", "bookAuthor", "tdcj", "ibp-scan-clear", "tdcj"]);
+assert.deepEqual(await page.evaluate(() => [bookVendor, dateOrdered].map((e) => getComputedStyle(e).pointerEvents)),
+  ["none", "none"]);
+await page.click('label[for="bookVendor"]');
+assert.equal(await focused(), "ibp-scan-input");
+await page.click("#tdcj");
 await page.keyboard.press("Escape");
 assert.equal(await focused(), "ibp-scan-input");
 assert.equal(await tab(true), "ibp-resource-guide"); // wraps around (Search Inmate is disabled)
