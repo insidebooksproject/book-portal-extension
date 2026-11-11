@@ -68,6 +68,7 @@
   form.parentNode.insertBefore(layout, form);
   layout.append(form, panel);
   compactPage(form);
+  reorderRows(form);
 
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");
@@ -111,6 +112,30 @@
       if (value == null) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, JSON.stringify(value));
     } catch { /* storage blocked: no carry-over */ }
+  }
+
+  // Show TDCJ # first and Vendor and Date Ordered (the same all session)
+  // last, just above the Search Inmate button. Only the display order
+  // changes: the portal's blocks (book rows, inmate rows) are flattened into
+  // one column with the portal's own row gap and width, and the rows keep
+  // their place in the page, so the portal's scripts don't notice. Tab still
+  // goes through the fields in the portal's order.
+  function reorderRows(form) {
+    const bookRows = titleEl.closest(".form-container");
+    const inmateRows = tdcjEl.closest(".form-container");
+    const tdcjRow = tdcjEl.closest(".form-row");
+    const buttons = searchBtn.parentElement;
+    if (!bookRows || !inmateRows || bookRows === inmateRows || !tdcjRow ||
+        !form.contains(bookRows) || !form.contains(inmateRows) || !inmateRows.contains(buttons)) return;
+    const { rowGap, width } = getComputedStyle(bookRows);
+    for (const box of [bookRows, inmateRows]) {
+      for (let el = box; el !== form; el = el.parentElement) el.classList.add("ibp-flatten");
+    }
+    form.classList.add("ibp-rows");
+    form.style.rowGap = rowGap;
+    form.style.width = width;
+    tdcjRow.classList.add("ibp-first");
+    buttons.classList.add("ibp-last");
   }
 
   function setDefaults() {
@@ -397,14 +422,6 @@
   // must be entered before searching" hint and the "-OR-" row): the TDCJ #
   // field and the Search Inmate button are all volunteers need.
   const inmateBox = sidEl?.closest("#div_inmate_search");
-  // The portal spaces rows with a gap inside each block (book, inmate); with
-  // the heading hidden, nothing separates the blocks, so give the TDCJ # row
-  // the same gap above it.
-  const bookRows = titleEl.closest(".form-container");
-  const inmateRows = tdcjEl.closest(".form-container");
-  if (bookRows && inmateRows && bookRows !== inmateRows) {
-    inmateRows.style.marginTop = getComputedStyle(bookRows).rowGap;
-  }
   if (inmateBox) {
     inmateBox.querySelector("h2")?.classList.add("ibp-hidden");
     for (const row of inmateBox.querySelectorAll(".form-row")) {

@@ -53,13 +53,19 @@ assert.deepEqual(await page.evaluate(() => {
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
-    // Date Ordered → TDCJ # is spaced like Title → Author.
-    evenRows: (() => {
-      const row = (id) => document.getElementById(id).closest(".form-row").getBoundingClientRect();
-      return Math.round(row("tdcj").top - row("dateOrdered").bottom) === Math.round(row("bookAuthor").top - row("bookTitle").bottom);
+    // TDCJ # first, Vendor and Date Ordered last, then the buttons, spaced
+    // like the portal's own rows.
+    order: (() => {
+      const row = (id) => document.getElementById(id).closest(".form-row, div").getBoundingClientRect();
+      const ids = ["tdcj", "bookTitle", "bookAuthor", "bookVendor", "dateOrdered", "button_search_inmate"];
+      const tops = ids.map((id) => row(id).top);
+      const sorted = tops.every((t, i) => i === 0 || t > tops[i - 1]);
+      const gap = (a, b) => Math.round(row(b).top - row(a).bottom);
+      return sorted && gap("tdcj", "bookTitle") === gap("bookTitle", "bookAuthor") &&
+        gap("bookVendor", "dateOrdered") === gap("bookTitle", "bookAuthor");
     })(),
   };
-}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, evenRows: true });
+}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, order: true });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
