@@ -357,6 +357,50 @@
     if (e.isTrusted) sameInmate = null; // typed by the volunteer
   });
 
+  // --- Keyboard -----------------------------------------------------------
+  // Tab and Shift+Tab go through the fields in the order they're shown
+  // (reorderRows changes only the display order), starting from the scan box
+  // and wrapping around; Esc goes back to the scan box. Neither applies while
+  // a portal dialog is open (there Esc is Cancel, which also returns here).
+  const otherVendorEl = $("otherVendorInput");
+  const tabOrder = () => [input, titleEl, authorEl, tdcjEl, vendorEl, otherVendorEl, dateEl, searchBtn,
+    panel.querySelector("#ibp-scan-clear"), panel.querySelector("#ibp-resource-guide")]
+    .filter((el) => el && !el.disabled && el.checkVisibility());
+  const dialogOpen = () => [...document.querySelectorAll("dialog")].some((d) => d.open);
+  document.addEventListener("keydown", (e) => {
+    if (dialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Tab") {
+      const order = tabOrder();
+      const i = order.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length].focus();
+    } else if (e.key === "Escape" && document.activeElement !== input) {
+      e.preventDefault();
+      input.focus();
+    }
+  }, true);
+
+  // Enter in Title, Author or TDCJ # (after fixing one by hand) carries on:
+  // with the book and inmate in it searches, otherwise it goes back to the
+  // scan box for what's missing. A short TDCJ # gets its leading zeros.
+  for (const el of [titleEl, authorEl, tdcjEl]) {
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const typed = tdcjEl.value.trim();
+      if (el === tdcjEl && /^\d{1,7}$/.test(typed)) setValue(tdcjEl, typed.padStart(8, "0"));
+      if (haveBook && haveInmate) {
+        maybeSearch();
+        return;
+      }
+      input.focus();
+      status(haveBook ? "Now scan the package label." : haveInmate ? "Now scan the ISBN." :
+        "Scan the ISBN and the package label.");
+    });
+  }
+
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
   // to the scan box.
   for (const id of ["dialog_inmate_detail", "dialog_no_inmate_found"]) {

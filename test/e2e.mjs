@@ -206,6 +206,41 @@ await page.click("#button_search_inmate");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.match(await st(), /no request 268000.*Check the title matches the book: it came from a UPC\.$/);
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
+// Keyboard: Tab goes through the fields in the order they're shown, Esc goes
+// back to the scan box, and Enter in a field typed by hand carries on.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+const focused = () => page.evaluate(() => document.activeElement?.id);
+const tab = async (shift = false) => {
+  if (shift) await page.keyboard.down("Shift");
+  await page.keyboard.press("Tab");
+  if (shift) await page.keyboard.up("Shift");
+  return focused();
+};
+assert.equal(await focused(), "ibp-scan-input");
+assert.deepEqual([await tab(), await tab(), await tab(), await tab(), await tab(true)],
+  ["bookTitle", "bookAuthor", "tdcj", "bookVendor", "tdcj"]);
+await page.keyboard.press("Escape");
+assert.equal(await focused(), "ibp-scan-input");
+assert.equal(await tab(true), "ibp-resource-guide"); // wraps around (Search Inmate is disabled)
+await page.keyboard.press("Escape");
+await tab();
+await page.keyboard.type("A Book Typed By Hand");
+await page.keyboard.press("Enter");
+assert.equal(await focused(), "ibp-scan-input");
+assert.equal(await st(), "Now scan the package label.");
+await tab(); await tab();
+await page.keyboard.type("Someone");
+await tab();
+await page.keyboard.type("4567890");
+await page.keyboard.press("Enter");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "04567890");
+// Esc in the dialog is Cancel, and focus goes back to the scan box.
+await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+await page.keyboard.press("Escape");
+await page.waitForFunction(() => !document.getElementById("dialog_inmate_detail").open &&
+  document.activeElement?.id === "ibp-scan-input", { timeout: 5000 });
 // The Resource Guide button fills the book; with the label in, it searches.
 await page.reload();
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
