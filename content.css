@@ -37,20 +37,13 @@
   gap: 0.5em;
   margin-top: 0.5em;
 }
-/* The portal's form rows as one column, TDCJ # first and the buttons last
-   (content.js reorderRows). */
+/* The portal's form rows as one column, reordered (content.js reorderRows). */
 form.ibp-rows {
   display: flex !important;
   flex-direction: column;
 }
 .ibp-flatten {
   display: contents !important;
-}
-.ibp-first {
-  order: -1;
-}
-.ibp-last {
-  order: 1;
 }
 /* The heading with the portal's button row (Logout) beside it, not below. */
 .ibp-heading-row {

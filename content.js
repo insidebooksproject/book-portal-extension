@@ -114,18 +114,18 @@
     } catch { /* storage blocked: no carry-over */ }
   }
 
-  // Show TDCJ # first and Vendor and Date Ordered (the same all session)
-  // last, just above the Search Inmate button. Only the display order
-  // changes: the portal's blocks (book rows, inmate rows) are flattened into
-  // one column with the portal's own row gap and width, and the rows keep
-  // their place in the page, so the portal's scripts don't notice. Tab still
-  // goes through the fields in the portal's order.
+  // Show the rows as Title, Author, TDCJ #, then Vendor and Date Ordered
+  // (the same all session), then the Search Inmate button. Only the display
+  // order changes: the portal's blocks (book rows, inmate rows) are flattened
+  // into one column with the portal's own row gap and width, and the rows
+  // keep their place in the page, so the portal's scripts don't notice. Tab
+  // still goes through the fields in the portal's order.
   function reorderRows(form) {
     const bookRows = titleEl.closest(".form-container");
     const inmateRows = tdcjEl.closest(".form-container");
-    const tdcjRow = tdcjEl.closest(".form-row");
+    const rows = [titleEl, authorEl, tdcjEl, vendorEl, dateEl].map((el) => el?.closest(".form-row"));
     const buttons = searchBtn.parentElement;
-    if (!bookRows || !inmateRows || bookRows === inmateRows || !tdcjRow ||
+    if (!bookRows || !inmateRows || bookRows === inmateRows || rows.some((r) => !r) ||
         !form.contains(bookRows) || !form.contains(inmateRows) || !inmateRows.contains(buttons)) return;
     const { rowGap, width } = getComputedStyle(bookRows);
     for (const box of [bookRows, inmateRows]) {
@@ -134,8 +134,7 @@
     form.classList.add("ibp-rows");
     form.style.rowGap = rowGap;
     form.style.width = width;
-    tdcjRow.classList.add("ibp-first");
-    buttons.classList.add("ibp-last");
+    [...rows, buttons].forEach((el, i) => { el.style.order = i + 1; });
   }
 
   function setDefaults() {

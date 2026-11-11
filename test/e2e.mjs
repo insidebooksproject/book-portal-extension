@@ -53,16 +53,17 @@ assert.deepEqual(await page.evaluate(() => {
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
-    // TDCJ # first, Vendor and Date Ordered last, then the buttons, spaced
+    // Title, Author, TDCJ #, Vendor, Date Ordered, then the buttons, spaced
     // like the portal's own rows.
     order: (() => {
       const row = (id) => document.getElementById(id).closest(".form-row, div").getBoundingClientRect();
-      const ids = ["tdcj", "bookTitle", "bookAuthor", "bookVendor", "dateOrdered", "button_search_inmate"];
+      const ids = ["bookTitle", "bookAuthor", "tdcj", "bookVendor", "dateOrdered", "button_search_inmate"];
       const tops = ids.map((id) => row(id).top);
       const sorted = tops.every((t, i) => i === 0 || t > tops[i - 1]);
       const gap = (a, b) => Math.round(row(b).top - row(a).bottom);
-      return sorted && gap("tdcj", "bookTitle") === gap("bookTitle", "bookAuthor") &&
-        gap("bookVendor", "dateOrdered") === gap("bookTitle", "bookAuthor");
+      const even = gap("bookTitle", "bookAuthor");
+      return sorted && gap("bookAuthor", "tdcj") === even && gap("tdcj", "bookVendor") === even &&
+        gap("bookVendor", "dateOrdered") === even;
     })(),
   };
 }), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, order: true });

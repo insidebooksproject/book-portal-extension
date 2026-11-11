@@ -59,11 +59,11 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 - **Layout:** the scan box sits beside the form (it wraps below in a narrow
   window), and the extension hides the portal's SID # row, the "-OR-" row,
   the "Search Inmate" heading and hint, and the required-field instructions
-  and moves Logout beside the heading. TDCJ # shows first and Vendor and
-  Date Ordered (the same all session) last, just above Search Inmate (a
-  display-only reorder; Tab still follows the portal's order), so the whole
-  form and Search Inmate fit on a laptop screen without scrolling. IBP
-  doesn't use SID numbers; the confirm dialog hides its SID line too.
+  and moves Logout beside the heading. The rows show as Title, Author, TDCJ
+  #, then Vendor and Date Ordered (the same all session) just above Search
+  Inmate (a display-only reorder; Tab still follows the portal's order), so
+  the whole form and Search Inmate fit on a laptop screen without scrolling.
+  IBP doesn't use SID numbers; the confirm dialog hides its SID line too.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.
