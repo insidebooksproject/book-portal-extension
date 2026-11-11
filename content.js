@@ -165,7 +165,10 @@
     }
   }
   function hideField(el) {
-    (el.closest(".form-row") ?? el).classList.add("ibp-hidden");
+    const row = el.closest(".form-row");
+    // Without the portal's label/input rows, hide the field and its label.
+    const parts = row ? [row] : [el, ...(el.labels ?? [])];
+    for (const part of parts) part.classList.add("ibp-hidden");
   }
 
   // The portal keeps Search Inmate disabled until its own validation, which
