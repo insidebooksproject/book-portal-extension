@@ -68,6 +68,8 @@ assert.deepEqual(await page.evaluate(() => {
     })(),
   };
 }), { above: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
+// Before anything is scanned, and after Clear, the status line prompts.
+assert.equal(await page.$eval("#ibp-scan-status", (e) => e.textContent), "Scan a book, or the package label.");
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
@@ -81,6 +83,7 @@ await statusMatches(/found from UPC/);
 assert.equal(await page.$eval("#bookTitle", e => e.value), "Educated: A Memoir");
 assert.match(await st(), /Educated: A Memoir .*UPC 07014203450851499 as ISBN 9780399590504\. Check the title matches/);
 await clear();
+assert.equal(await st(), "Scan a book, or the package label.");
 // A UPC whose ISBN is known but not the book asks for the title by hand.
 await scan("07014203450812");
 await statusMatches(/UPC 07014203450812 is ISBN 9780306406157, but the IBP server has no title for it\. Type the title and author\./);

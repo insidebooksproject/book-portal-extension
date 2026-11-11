@@ -75,10 +75,12 @@
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");
 
+  // An empty status shows the idle prompt instead (on load, after Clear).
+  const IDLE = "Scan a book, or the package label.";
   function status(text, kind = "info") {
     if (bookCheck && text && !bookCheck.re.test(text)) text += ` ${bookCheck.text}`;
-    statusEl.textContent = text;
-    statusEl.dataset.kind = kind;
+    statusEl.textContent = text || IDLE;
+    statusEl.dataset.kind = text ? kind : "idle";
   }
 
   // Set a value so the page's own listeners see it.
@@ -500,6 +502,7 @@
   }
   if (sidEl) setValue(sidEl, "");
   setDefaults();
+  status("");
 
   // Right after a successful submit (not on a later reload), carry the inmate
   // over to the next book.
