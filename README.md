@@ -9,7 +9,8 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   (`http://ibp-server.local/api/books/<isbn>`), which asks ISBNdb, Open
   Library, Google Books and the Library of Congress and has Claude merge their
   answers; the API keys live only on the server. A low-confidence merge says
-  so in the status line. If the server can't be reached, Open Library is asked
+  so in the status line, and the warning stays there while the inmate dialog
+  is open. If the server can't be reached, Open Library is asked
   directly. Both fields stay editable; fix odd titles before submitting.
 - **UPC** (some mass-market paperbacks have only a retail UPC, often with a
   2- or 5-digit add-on, on the cover) → the IBP server
@@ -43,7 +44,36 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   (`00268213`) is always a TDCJ #. On the mock portal, the mock's own `/api`
   stands in for the server (IDs ending in 000 are not found, 999 federal, 998
   tossed).
-- Vendor is set to **Inside Book Project** and Date Ordered to today if they're empty.
+- **Same inmate for the next book:** volunteers usually register several
+  books for one inmate in a row, so after a submit the TDCJ # stays filled
+  in and the status line says who it is and how many books so far; the next
+  book scan searches that inmate again, and the inmate dialog shows a
+  warning that it's the same inmate as the last book. Scanning the next
+  package's label (or a TDCJ #), Clear, or editing the TDCJ # ends it, and a
+  plain reload doesn't bring it back. It's kept in the tab's
+  `sessionStorage` across the reload after each submit (cleared when the tab
+  closes).
+- **Resource Guide** button → title "Resource Guide", author "Inside Books
+  Project" (the guide has no ISBN); it counts as the book scan.
+- Vendor is always **Inside Book Project** and Date Ordered always today,
+  and both rows are hidden (the portal still reads the fields). If the
+  portal's vendor list ever loses Inside Book Project, Vendor shows again so
+  it can be picked by hand, and a red warning in the scan panel says so.
+- **Layout:** the scan box sits above the form, as wide as its rows, and the
+  extension hides the portal's SID # row, the "-OR-" row, the "Search
+  Inmate" heading and hint, and the required-field instructions and moves
+  Logout beside the heading. The rows show as Title, Author, TDCJ #, then
+  Search Inmate (a display-only reorder; the extension makes Tab follow it,
+  see Keyboard), so the whole form and Search Inmate fit on a laptop screen
+  without scrolling. IBP doesn't use SID numbers; the confirm dialog hides
+  its SID line too.
+- **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
+  Search Inmate and around (the order they're shown; the panel's Clear and
+  Resource Guide buttons are skipped), Esc goes back to the scan box (in the
+  inmate dialog it's Cancel, which also returns there), and Enter in Title,
+  Author or TDCJ # after a hand edit carries on: it searches if the book and
+  inmate are in, or goes back to the scan box for what's missing. A short
+  TDCJ # typed there gets its leading zeros.
 - With both in, it presses the portal's **Search Inmate**. The volunteer checks
   the name and unit in the dialog and clicks **Submit Shipment for Inmate**
   themselves. The extension never submits.
@@ -99,7 +129,10 @@ Firefox ignores `background.service_worker`).
 
 `mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
 pages, for demos and testing. It has the same form structure and element IDs
-the extension relies on, but none of TDCJ's branding, made-up inmates only
+the extension relies on, and the shipment page copies the real page's layout
+and styles (sizes, spacing, fonts, colours; measured 2026-11-11), so the
+extension lays out the same on both. It has none of TDCJ's branding (a
+striped MOCK banner the height of TDCJ's header instead), made-up inmates only
 (any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
 the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
 confidence level, e.g. `9780451524935` is low; other ISBNs come from Open

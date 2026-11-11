@@ -20,15 +20,56 @@ const browser = await puppeteer.launch({
 // is up); a page loaded earlier can miss its content script and CSS.
 const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
 const page = await browser.newPage();
+// A 1366x768 laptop's browser window shows about this much of the page.
+await page.setViewport({ width: 1366, height: 640 });
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-// The SID # field (and its label) is hidden and left out of the legend.
+// The inmate section shows only the TDCJ # field and the buttons: the SID #
+// row, "-OR-", the heading and the hint are hidden, and so is the dialog's
+// SID line.
 await page.waitForFunction(() => getComputedStyle(document.getElementById("sid")).display === "none", { timeout: 5000 });
-assert.deepEqual(await page.evaluate(() => ({
-  sid: getComputedStyle(document.getElementById("sid")).display,
-  label: getComputedStyle(document.querySelector('label[for="sid"]')).display,
-  legend: document.getElementById("sid").closest("fieldset").querySelector("legend").textContent,
-})), { sid: "none", label: "none", legend: "Inmate (enter TDCJ #)" });
+assert.deepEqual(await page.evaluate(() => {
+  const shown = (el) => el.checkVisibility();
+  const box = document.getElementById("div_inmate_search");
+  const rows = [...box.querySelectorAll(".form-row")];
+  return {
+    sidRow: shown(document.getElementById("sid").closest(".form-row")),
+    or: shown(rows.find((r) => r.textContent.trim() === "-OR-")),
+    heading: shown(box.querySelector("h2")),
+    hint: shown(box.querySelector("i")),
+    tdcj: shown(document.getElementById("tdcj")),
+    search: shown(document.getElementById("button_search_inmate")),
+    dialogSid: getComputedStyle(document.getElementById("inmateSID").closest(".form-row")).display,
+  };
+}), { sidRow: false, or: false, heading: false, hint: false, tdcj: true, search: true, dialogSid: "none" });
+// The scan panel sits above the form, as wide as it, the instructions are
+// hidden, and Search Inmate is on screen without scrolling.
+assert.deepEqual(await page.evaluate(() => {
+  const form = document.getElementById("saveShipmentEntry").getBoundingClientRect();
+  const panel = document.getElementById("ibp-scan-panel").getBoundingClientRect();
+  const search = document.getElementById("button_search_inmate").getBoundingClientRect();
+  return {
+    above: panel.bottom <= form.top && Math.round(panel.left) === Math.round(form.left) &&
+      Math.round(panel.width) === Math.round(form.width),
+    instructions: document.querySelector(".instructions").checkVisibility(),
+    searchOnScreen: search.bottom <= innerHeight,
+    headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
+    // Title, Author, TDCJ #, then the buttons, spaced like the portal's own
+    // rows; Vendor and Date Ordered are hidden.
+    vendorDate: [bookVendor, dateOrdered].map((e) => e.closest(".form-row").checkVisibility()),
+    order: (() => {
+      const row = (id) => document.getElementById(id).closest(".form-row, div").getBoundingClientRect();
+      const ids = ["bookTitle", "bookAuthor", "tdcj", "button_search_inmate"];
+      const tops = ids.map((id) => row(id).top);
+      const sorted = tops.every((t, i) => i === 0 || t > tops[i - 1]);
+      const gap = (a, b) => Math.round(row(b).top - row(a).bottom);
+      const even = gap("bookTitle", "bookAuthor");
+      return sorted && gap("bookAuthor", "tdcj") === even;
+    })(),
+  };
+}), { above: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
+// Before anything is scanned, and after Clear, the status line prompts.
+assert.equal(await page.$eval("#ibp-scan-status", (e) => e.textContent), "Scan a book, or the package label.");
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
@@ -42,6 +83,7 @@ await statusMatches(/found from UPC/);
 assert.equal(await page.$eval("#bookTitle", e => e.value), "Educated: A Memoir");
 assert.match(await st(), /Educated: A Memoir .*UPC 07014203450851499 as ISBN 9780399590504\. Check the title matches/);
 await clear();
+assert.equal(await st(), "Scan a book, or the package label.");
 // A UPC whose ISBN is known but not the book asks for the title by hand.
 await scan("07014203450812");
 await statusMatches(/UPC 07014203450812 is ISBN 9780306406157, but the IBP server has no title for it\. Type the title and author\./);
@@ -113,15 +155,36 @@ assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-in
 const after = await page.evaluate(() => ({ title: bookTitle.value, vendor: bookVendor.value,
   more: [...document.querySelectorAll("a")].some((a) => a.textContent.includes("No More Recipients")) }));
 assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true });
-// Second shipment in a row: Search Inmate starts disabled and must still be pressed.
+// Next book, same inmate: the TDCJ # carries over and the status says so.
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "01234567");
+assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 1 book so far\. /);
+// Search Inmate starts disabled (no book yet) and must still be pressed.
 assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
-// The book is looked up on the (mock) IBP server; a low-confidence merge says so.
+// The book is looked up on the (mock) IBP server and searches the same
+// inmate; the dialog says it's the same inmate, and a low-confidence merge's
+// warning stays in the status line.
 await scan("9780451524935");
-await page.waitForFunction(() => /Low confidence/.test(document.getElementById("ibp-scan-status").textContent), { timeout: 5000 });
-assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low confidence/);
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "DOE, JOHN");
+assert.match(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility() && e.textContent),
+  /^Same inmate as the last book \(1 book so far\)/);
+assert.match(await st(), /^Same inmate as the last book \(DOE, JOHN\): .*Low confidence: check the title and author\.$/);
+await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+await new Promise((r) => setTimeout(r, 200));
+await page.keyboard.press("Enter");
+await page.waitForNavigation();
+assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 2 books so far\. /);
+// The next package's label ends it: a new inmate, and no same-inmate note.
 await scan("TEX-2345678-1");
+assert.equal(await st(), "TDCJ # 02345678. Now scan the ISBN.");
+await scan("9780140449136");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
+assert.equal(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility()), false);
+// A reload of the confirmation page doesn't carry the inmate over again.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "");
 // Label first, then a UPC: the "check the title" warning is still showing
 // while the inmate dialog is open.
 await page.reload();
@@ -147,6 +210,62 @@ await page.click("#button_search_inmate");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.match(await st(), /no request 268000.*Check the title matches the book: it came from a UPC\.$/);
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
+// Keyboard: Tab goes through the fields in the order they're shown, Esc goes
+// back to the scan box, and Enter in a field typed by hand carries on.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+const focused = () => page.evaluate(() => document.activeElement?.id);
+const tab = async (shift = false) => {
+  if (shift) await page.keyboard.down("Shift");
+  await page.keyboard.press("Tab");
+  if (shift) await page.keyboard.up("Shift");
+  return focused();
+};
+assert.equal(await focused(), "ibp-scan-input");
+// The hidden Vendor and Date Ordered and the panel's buttons are skipped
+// (and Search Inmate while it's disabled).
+assert.deepEqual([await tab(), await tab(), await tab(), await tab(), await tab(true)],
+  ["bookTitle", "bookAuthor", "tdcj", "ibp-scan-input", "tdcj"]);
+await page.keyboard.press("Escape");
+assert.equal(await focused(), "ibp-scan-input");
+assert.equal(await tab(true), "tdcj"); // wraps around (Search Inmate is disabled; the panel's buttons are skipped)
+await page.keyboard.press("Escape");
+await tab();
+await page.keyboard.type("A Book Typed By Hand");
+await page.keyboard.press("Enter");
+assert.equal(await focused(), "ibp-scan-input");
+assert.equal(await st(), "Now scan the package label.");
+await tab(); await tab();
+await page.keyboard.type("Someone");
+await tab();
+await page.keyboard.type("4567890");
+await page.keyboard.press("Enter");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "04567890");
+// Esc in the dialog is Cancel, and focus goes back to the scan box.
+await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+await page.keyboard.press("Escape");
+await page.waitForFunction(() => !document.getElementById("dialog_inmate_detail").open &&
+  document.activeElement?.id === "ibp-scan-input", { timeout: 5000 });
+// The Resource Guide button fills the book; with the label in, it searches.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await scan("TEX-4567890-1");
+await page.click("#ibp-resource-guide");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
+  ["Resource Guide", "Inside Books Project", "04567890"]);
+// If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
+// in the panel says why. The mock's ?novendor=1 leaves IBP out.
+await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+assert.deepEqual(await page.evaluate(() => ({
+  vendorRow: bookVendor.closest(".form-row").checkVisibility(),
+  vendor: bookVendor.value,
+  dateRow: dateOrdered.closest(".form-row").checkVisibility(),
+  warning: document.getElementById("ibp-scan-warning").checkVisibility(),
+})), { vendorRow: true, vendor: "", dateRow: false, warning: true });
+assert.match(await page.$eval("#ibp-scan-warning", (e) => e.textContent), /no longer has “Inside Book Project”/);
 // Options: a saved server address (here the mock, already a host permission
 // so no prompt) is where the options page's test lookup goes.
 const extId = new URL(worker.url()).host;

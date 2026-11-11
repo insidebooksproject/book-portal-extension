@@ -8,6 +8,7 @@
 (() => {
   const VENDOR = "Inside Book Project";
   const MAXLEN = 100; // portal's title/author maxlength
+  const RESOURCE_GUIDE = { title: "Resource Guide", author: "Inside Books Project" };
 
   const $ = (id) => document.getElementById(id);
   const titleEl = $("bookTitle");
@@ -25,13 +26,24 @@
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
   // an ISBN that looks up, the server is told that's this UPC's ISBN.
   let pendingUpc = null;
-  // The title came from a UPC lookup (a UPC can be on several titles).
-  // status() adds UPC_CHECK to every status line up to the submit, so the
-  // volunteer sees it while checking the inmate; any new book scan, Clear or
-  // hand edit drops it.
-  let bookFromUpc = false;
-  const UPC_CHECK = "Check the title matches the book: it came from a UPC.";
-  const HAS_UPC_CHECK = /Check the title matches the book/;
+  // A warning about the book: the title came from a UPC (a UPC can be on
+  // several titles), or the lookup had low confidence. status() adds it to
+  // every status line up to the submit, so the volunteer sees it while
+  // checking the inmate; any new book scan, Clear or hand edit drops it.
+  let bookCheck = null;
+  const UPC_CHECK = { text: "Check the title matches the book: it came from a UPC.", re: /Check the title matches the book/ };
+  const LOW_CHECK = { text: "Low confidence: check the title and author.", re: /Low confidence/ };
+  // Volunteers usually register several books for one inmate in a row, so
+  // after a submit the inmate carries over: the next book scan searches the
+  // same TDCJ #, and the inmate dialog says it's the same inmate. A label or
+  // TDCJ # scan, Clear or a hand edit of the TDCJ # ends it. The tab's
+  // sessionStorage (cleared when the tab closes) carries it across the reload
+  // that follows each submit: SUBMITTING_KEY is the inmate being submitted,
+  // LAST_KEY the last one submitted and their book count.
+  let sameInmate = null; // { tdcj, name, count }
+  const SUBMITTING_KEY = "ibp-submitting";
+  const LAST_KEY = "ibp-last-inmate";
+  const books = (n) => `${n} book${n === 1 ? "" : "s"}`;
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -40,20 +52,35 @@
   panel.id = "ibp-scan-panel";
   panel.innerHTML = `
     <label for="ibp-scan-input">Scan ISBN and package label (or TDCJ #)</label>
-    <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
-    <button type="button" id="ibp-scan-clear">Clear</button>
+    <div class="ibp-scan-row">
+      <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
+      <button type="button" id="ibp-scan-clear">Clear</button>
+      <button type="button" id="ibp-resource-guide">Resource Guide</button>
+    </div>
     <div id="ibp-scan-status" role="status"></div>
+    <div id="ibp-scan-warning" class="ibp-hidden" role="alert"></div>
   `;
+  // The panel goes above the form, as wide as its rows: scan, then see the
+  // fields fill in below, top to bottom. With the page trimmed (compactPage,
+  // reorderRows) Search Inmate still fits on a laptop screen.
   const form = titleEl.closest("form");
-  form.parentNode.insertBefore(panel, form);
+  const layout = document.createElement("div");
+  layout.id = "ibp-layout";
+  form.parentNode.insertBefore(layout, form);
+  layout.append(panel, form);
+  compactPage(form);
+  reorderRows(form);
+  if (form.style.width) layout.style.width = form.style.width;
 
   const input = panel.querySelector("#ibp-scan-input");
   const statusEl = panel.querySelector("#ibp-scan-status");
 
+  // An empty status shows the idle prompt instead (on load, after Clear).
+  const IDLE = "Scan a book, or the package label.";
   function status(text, kind = "info") {
-    if (bookFromUpc && text && !HAS_UPC_CHECK.test(text)) text += ` ${UPC_CHECK}`;
-    statusEl.textContent = text;
-    statusEl.dataset.kind = kind;
+    if (bookCheck && text && !bookCheck.re.test(text)) text += ` ${bookCheck.text}`;
+    statusEl.textContent = text || IDLE;
+    statusEl.dataset.kind = text ? kind : "idle";
   }
 
   // Set a value so the page's own listeners see it.
@@ -63,13 +90,85 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // Trim the portal's page so the whole form fits on a laptop screen: hide
+  // the "* Indicates Required Field / Complete all required ... fields"
+  // lines, and put the button row under the heading (Logout on the real
+  // portal) beside the heading.
+  function compactPage(form) {
+    for (const el of form.children) {
+      if (/Indicates Required Field/i.test(el.textContent) && !el.contains(titleEl)) el.classList.add("ibp-hidden");
+    }
+    const heading = form.closest(".panel, main")?.querySelector("h1");
+    const row = heading?.nextElementSibling;
+    if (row?.tagName === "DIV" && row.children.length && [...row.children].every((c) => c.matches("a.btn"))) {
+      const top = document.createElement("div");
+      top.className = "ibp-heading-row";
+      heading.before(top);
+      top.append(heading, row);
+    }
+  }
+
+  function readSession(key) {
+    try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+  }
+  function writeSession(key, value) {
+    try {
+      if (value == null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, JSON.stringify(value));
+    } catch { /* storage blocked: no carry-over */ }
+  }
+
+  // Show the rows as Title, Author, TDCJ #, then Vendor and Date Ordered
+  // (the same all session), then the Search Inmate button. Only the display
+  // order changes: the portal's blocks (book rows, inmate rows) are flattened
+  // into one column with the portal's own row gap and width, and the rows
+  // keep their place in the page, so the portal's scripts don't notice. Tab
+  // still goes through the fields in the portal's order.
+  function reorderRows(form) {
+    const bookRows = titleEl.closest(".form-container");
+    const inmateRows = tdcjEl.closest(".form-container");
+    const rows = [titleEl, authorEl, tdcjEl, vendorEl, dateEl].map((el) => el?.closest(".form-row"));
+    const buttons = searchBtn.parentElement;
+    if (!bookRows || !inmateRows || bookRows === inmateRows || rows.some((r) => !r) ||
+        !form.contains(bookRows) || !form.contains(inmateRows) || !inmateRows.contains(buttons)) return;
+    const { rowGap, width } = getComputedStyle(bookRows);
+    for (const box of [bookRows, inmateRows]) {
+      for (let el = box; el !== form; el = el.parentElement) el.classList.add("ibp-flatten");
+    }
+    form.classList.add("ibp-rows");
+    form.style.rowGap = rowGap;
+    form.style.width = width;
+    [...rows, buttons].forEach((el, i) => { el.style.order = i + 1; });
+  }
+
+  // Vendor is always IBP and Date Ordered always today, so both are set and
+  // their rows hidden (the portal still reads the fields). If the portal ever
+  // drops the IBP vendor, Vendor stays visible so it can still be picked,
+  // and a warning that stays in the scan panel says why.
   function setDefaults() {
-    if (!vendorEl.value) {
-      const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
-      if (opt) setValue(vendorEl, opt.value);
+    const opt = [...vendorEl.options].find((o) => o.text.trim() === VENDOR);
+    if (opt) {
+      if (vendorEl.value !== opt.value) setValue(vendorEl, opt.value);
+      hideField(vendorEl);
+    } else {
+      const warning = panel.querySelector("#ibp-scan-warning");
+      warning.textContent = `The portal's vendor list no longer has “${VENDOR}”, so the extension can't ` +
+        "fill in Vendor. Pick the vendor by hand in the Vendor field, and tell whoever looks after " +
+        "the IBP scanner extension.";
+      warning.classList.remove("ibp-hidden");
     }
     // The page blocks typing in the date field; setting .value works.
-    if (dateEl && !dateEl.value) dateEl.value = todayIso();
+    if (dateEl) {
+      const today = todayIso();
+      if (dateEl.value !== today) dateEl.value = today;
+      hideField(dateEl);
+    }
+  }
+  function hideField(el) {
+    const row = el.closest(".form-row");
+    // Without the portal's label/input rows, hide the field and its label.
+    const parts = row ? [row] : [el, ...(el.labels ?? [])];
+    for (const part of parts) part.classList.add("ibp-hidden");
   }
 
   // The portal keeps Search Inmate disabled until its own validation, which
@@ -89,10 +188,13 @@
     }
     if (searchBtn.disabled) {
       status("The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
-        "at least 3 characters, and vendor and date must be set.", "error");
+        "at least 3 characters, and the TDCJ # 8 digits.", "error");
       return;
     }
-    status("Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
+    status(sameInmate
+      ? `Same inmate as the last book (${sameInmate.name}): check this book is for them, ` +
+        "then press Enter (or click “Submit Shipment for Inmate”)."
+      : "Check the inmate, then press Enter (or click “Submit Shipment for Inmate”).", "ok");
     searchBtn.click();
   }
 
@@ -100,7 +202,7 @@
     const seq = ++lookupSeq;
     const learnUpc = pendingUpc;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -120,7 +222,8 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    const unsure = res.book.confidence === "low" ? " Low confidence: check the title and author." : "";
+    bookCheck = res.book.confidence === "low" ? LOW_CHECK : null;
+    const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
     status(`Book: ${res.book.title} (${res.book.source}).${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
     if (learnUpc) recordUpc(learnUpc, isbn);
     maybeSearch();
@@ -142,7 +245,7 @@
     const code = upcCode(scan);
     const seq = ++lookupSeq;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -171,7 +274,7 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    bookFromUpc = true;
+    bookCheck = UPC_CHECK;
     status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}. ` +
       "Check the title matches the book in hand: one UPC can be on several titles." +
       `${haveInmate ? "" : " Now scan the package label."}`, "ok");
@@ -180,6 +283,7 @@
 
   function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`) {
     legacySeq++; // a pending old-label lookup must not overwrite this
+    sameInmate = null;
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
@@ -191,6 +295,7 @@
   let legacySeq = 0;
   async function handleLegacy(requestId) {
     const seq = ++legacySeq;
+    sameInmate = null;
     haveInmate = false;
     setValue(tdcjEl, "");
     status(`Old package label ${requestId}: looking it up on the IBP server…`);
@@ -245,19 +350,82 @@
     lookupSeq++;
     legacySeq++;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
+    sameInmate = null;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
     input.focus();
   });
 
+  // IBP's Resource Guide has no ISBN: the button fills it in as the book.
+  panel.querySelector("#ibp-resource-guide").addEventListener("click", () => {
+    lookupSeq++; // a pending book lookup must not overwrite it
+    pendingUpc = null;
+    bookCheck = null;
+    setValue(titleEl, RESOURCE_GUIDE.title);
+    setValue(authorEl, RESOURCE_GUIDE.author);
+    haveBook = true;
+    status(`Book: ${RESOURCE_GUIDE.title} (${RESOURCE_GUIDE.author}).` +
+      `${haveInmate ? "" : " Now scan the package label."}`, "ok");
+    input.focus();
+    maybeSearch();
+  });
+
   // Hand-typed title or TDCJ # also count.
   titleEl.addEventListener("input", (e) => {
     haveBook = titleEl.value.trim() !== "";
-    if (e.isTrusted) bookFromUpc = false; // typed by the volunteer, not set by a lookup
+    if (e.isTrusted) bookCheck = null; // typed by the volunteer, not set by a lookup
   });
-  tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
+  tdcjEl.addEventListener("input", (e) => {
+    haveInmate = tdcjEl.value.trim() !== "";
+    if (e.isTrusted) sameInmate = null; // typed by the volunteer
+  });
+
+  // --- Keyboard -----------------------------------------------------------
+  // Tab and Shift+Tab go through the fields in the order they're shown
+  // (reorderRows changes only the display order), starting from the scan box
+  // and wrapping around; Esc goes back to the scan box. Neither applies while
+  // a portal dialog is open (there Esc is Cancel, which also returns here).
+  const otherVendorEl = $("otherVendorInput");
+  const tabOrder = () => [input, titleEl, authorEl, tdcjEl, vendorEl, otherVendorEl, dateEl, searchBtn]
+    .filter((el) => el && !el.disabled && el.checkVisibility());
+  // The panel's buttons are for the mouse; Tab skips them.
+  for (const b of panel.querySelectorAll("button")) b.tabIndex = -1;
+  const dialogOpen = () => [...document.querySelectorAll("dialog")].some((d) => d.open);
+  document.addEventListener("keydown", (e) => {
+    if (dialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Tab") {
+      const order = tabOrder();
+      const i = order.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      order[(i + (e.shiftKey ? -1 : 1) + order.length) % order.length].focus();
+    } else if (e.key === "Escape" && document.activeElement !== input) {
+      e.preventDefault();
+      input.focus();
+    }
+  }, true);
+
+  // Enter in Title, Author or TDCJ # (after fixing one by hand) carries on:
+  // with the book and inmate in it searches, otherwise it goes back to the
+  // scan box for what's missing. A short TDCJ # gets its leading zeros.
+  for (const el of [titleEl, authorEl, tdcjEl]) {
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const typed = tdcjEl.value.trim();
+      if (el === tdcjEl && /^\d{1,7}$/.test(typed)) setValue(tdcjEl, typed.padStart(8, "0"));
+      if (haveBook && haveInmate) {
+        maybeSearch();
+        return;
+      }
+      input.focus();
+      status(haveBook ? "Now scan the package label." : haveInmate ? "Now scan the ISBN." :
+        "Scan the ISBN and the package label.");
+    });
+  }
 
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
   // to the scan box.
@@ -270,9 +438,30 @@
   const detail = $("dialog_inmate_detail");
   const submitBtn = $("button_submit_shipment_to_inmate");
   if (detail && submitBtn) {
+    // A carried-over inmate gets a warning in the dialog, so a book from the
+    // next package isn't submitted for the last package's inmate.
+    const note = document.createElement("p");
+    note.id = "ibp-same-inmate";
+    note.className = "ibp-hidden";
+    const heading = detail.querySelector("h3");
+    if (heading) heading.after(note);
+    else detail.prepend(note);
+
     new MutationObserver(() => {
-      if (detail.open) setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
+      if (!detail.open) return;
+      note.classList.toggle("ibp-hidden", !sameInmate);
+      if (sameInmate) {
+        note.textContent = `Same inmate as the last book (${books(sameInmate.count)} so far). ` +
+          "If this book is from another package, press Cancel and scan its label.";
+      }
+      setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
     }).observe(detail, { attributes: true, attributeFilter: ["open"] });
+
+    // Remember who's being submitted, for the carry-over after the reload.
+    submitBtn.addEventListener("click", () => {
+      const tdcj = tdcjEl.value.trim();
+      if (tdcj) writeSession(SUBMITTING_KEY, { tdcj, name: $("inmateName")?.textContent.trim() || "" });
+    }, true);
 
     // A barcode scanned while the dialog is open ends in Enter, which would
     // submit without anyone checking the inmate. Scanners type a burst of keys
@@ -297,11 +486,42 @@
     setValue(titleEl, "");
     setValue(authorEl, "");
   }
-  // The SID # field is hidden (content.css); drop it from the fieldset's
-  // "(enter SID # or TDCJ #)" legend too, and make sure it's empty.
-  const sidLegend = sidEl?.closest("fieldset")?.querySelector("legend");
-  if (sidLegend) sidLegend.textContent = sidLegend.textContent.replace(/SID #\s*(or|\/)\s*/i, "");
+  // The SID # row is hidden (content.css). Hide the rest of the inmate
+  // section's text too (the "Search Inmate" heading, the "SID # or TDCJ #
+  // must be entered before searching" hint and the "-OR-" row): the TDCJ #
+  // field and the Search Inmate button are all volunteers need.
+  const inmateBox = sidEl?.closest("#div_inmate_search");
+  if (inmateBox) {
+    inmateBox.querySelector("h2")?.classList.add("ibp-hidden");
+    for (const row of inmateBox.querySelectorAll(".form-row")) {
+      if (row.textContent.trim() === "-OR-") row.classList.add("ibp-hidden");
+    }
+    for (const i of inmateBox.querySelectorAll("i")) {
+      if (!/must be entered before searching/i.test(i.textContent)) continue;
+      const wrap = i.parentElement;
+      const onlyHint = wrap !== inmateBox && wrap.tagName === "SPAN" && wrap.children.length === 1;
+      (onlyHint ? wrap : i).classList.add("ibp-hidden");
+    }
+  }
   if (sidEl) setValue(sidEl, "");
   setDefaults();
+  status("");
+
+  // Right after a successful submit (not on a later reload), carry the inmate
+  // over to the next book.
+  const submitted = readSession(SUBMITTING_KEY);
+  writeSession(SUBMITTING_KEY, null);
+  if ($("div_shipment_confirmation_message") && submitted?.tdcj) {
+    const last = readSession(LAST_KEY);
+    const count = last?.tdcj === submitted.tdcj ? last.count + 1 : 1;
+    sameInmate = { ...submitted, count };
+    writeSession(LAST_KEY, sameInmate);
+    setValue(tdcjEl, sameInmate.tdcj);
+    haveInmate = true;
+    status(`Same inmate: ${sameInmate.name} (TDCJ # ${sameInmate.tdcj}), ${books(count)} so far. ` +
+      "Scan the next book, or the next package's label.", "ok");
+  } else {
+    writeSession(LAST_KEY, null);
+  }
   input.focus();
 })();
