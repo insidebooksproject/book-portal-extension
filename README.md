@@ -9,7 +9,8 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   (`http://ibp-server.local/api/books/<isbn>`), which asks ISBNdb, Open
   Library, Google Books and the Library of Congress and has Claude merge their
   answers; the API keys live only on the server. A low-confidence merge says
-  so in the status line. If the server can't be reached, Open Library is asked
+  so in the status line, and the warning stays there while the inmate dialog
+  is open. If the server can't be reached, Open Library is asked
   directly. Both fields stay editable; fix odd titles before submitting.
 - **UPC** (some mass-market paperbacks have only a retail UPC, often with a
   2- or 5-digit add-on, on the cover) → the IBP server

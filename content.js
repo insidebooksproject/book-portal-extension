@@ -26,13 +26,13 @@
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
   // an ISBN that looks up, the server is told that's this UPC's ISBN.
   let pendingUpc = null;
-  // The title came from a UPC lookup (a UPC can be on several titles).
-  // status() adds UPC_CHECK to every status line up to the submit, so the
-  // volunteer sees it while checking the inmate; any new book scan, Clear or
-  // hand edit drops it.
-  let bookFromUpc = false;
-  const UPC_CHECK = "Check the title matches the book: it came from a UPC.";
-  const HAS_UPC_CHECK = /Check the title matches the book/;
+  // A warning about the book: the title came from a UPC (a UPC can be on
+  // several titles), or the lookup had low confidence. status() adds it to
+  // every status line up to the submit, so the volunteer sees it while
+  // checking the inmate; any new book scan, Clear or hand edit drops it.
+  let bookCheck = null;
+  const UPC_CHECK = { text: "Check the title matches the book: it came from a UPC.", re: /Check the title matches the book/ };
+  const LOW_CHECK = { text: "Low confidence: check the title and author.", re: /Low confidence/ };
   const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
     "or type the title and author.";
 
@@ -62,7 +62,7 @@
   const statusEl = panel.querySelector("#ibp-scan-status");
 
   function status(text, kind = "info") {
-    if (bookFromUpc && text && !HAS_UPC_CHECK.test(text)) text += ` ${UPC_CHECK}`;
+    if (bookCheck && text && !bookCheck.re.test(text)) text += ` ${bookCheck.text}`;
     statusEl.textContent = text;
     statusEl.dataset.kind = kind;
   }
@@ -129,7 +129,7 @@
     const seq = ++lookupSeq;
     const learnUpc = pendingUpc;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -149,7 +149,8 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    const unsure = res.book.confidence === "low" ? " Low confidence: check the title and author." : "";
+    bookCheck = res.book.confidence === "low" ? LOW_CHECK : null;
+    const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
     status(`Book: ${res.book.title} (${res.book.source}).${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
     if (learnUpc) recordUpc(learnUpc, isbn);
     maybeSearch();
@@ -171,7 +172,7 @@
     const code = upcCode(scan);
     const seq = ++lookupSeq;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     haveBook = false;
     setValue(titleEl, "");
     setValue(authorEl, "");
@@ -200,7 +201,7 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    bookFromUpc = true;
+    bookCheck = UPC_CHECK;
     status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}. ` +
       "Check the title matches the book in hand: one UPC can be on several titles." +
       `${haveInmate ? "" : " Now scan the package label."}`, "ok");
@@ -274,7 +275,7 @@
     lookupSeq++;
     legacySeq++;
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
@@ -285,7 +286,7 @@
   panel.querySelector("#ibp-resource-guide").addEventListener("click", () => {
     lookupSeq++; // a pending book lookup must not overwrite it
     pendingUpc = null;
-    bookFromUpc = false;
+    bookCheck = null;
     setValue(titleEl, RESOURCE_GUIDE.title);
     setValue(authorEl, RESOURCE_GUIDE.author);
     haveBook = true;
@@ -298,7 +299,7 @@
   // Hand-typed title or TDCJ # also count.
   titleEl.addEventListener("input", (e) => {
     haveBook = titleEl.value.trim() !== "";
-    if (e.isTrusted) bookFromUpc = false; // typed by the volunteer, not set by a lookup
+    if (e.isTrusted) bookCheck = null; // typed by the volunteer, not set by a lookup
   });
   tdcjEl.addEventListener("input", () => { haveInmate = tdcjEl.value.trim() !== ""; });
 

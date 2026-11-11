@@ -143,6 +143,8 @@ assert.match(await st(), /Book: 1984 \(merged from the lookup sites\)\. Low conf
 await scan("TEX-2345678-1");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.equal(await page.$eval("#inmateName", (e) => e.textContent), "ROE, RICHARD");
+// The low-confidence warning is still there while the dialog is open.
+assert.match(await st(), /^Check the inmate, .*Low confidence: check the title and author\.$/);
 // Label first, then a UPC: the "check the title" warning is still showing
 // while the inmate dialog is open.
 await page.reload();
