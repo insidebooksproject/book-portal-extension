@@ -45,12 +45,6 @@ form.ibp-rows {
 .ibp-flatten {
   display: contents !important;
 }
-/* Vendor and Date Ordered: always IBP and today, not editable. */
-.ibp-locked {
-  pointer-events: none;
-  background: #eee !important;
-  color: #444 !important;
-}
 /* The heading with the portal's button row (Logout) beside it, not below. */
 .ibp-heading-row {
   display: flex;

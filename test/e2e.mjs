@@ -53,20 +53,20 @@ assert.deepEqual(await page.evaluate(() => {
     instructions: document.querySelector(".instructions").checkVisibility(),
     searchOnScreen: search.bottom <= innerHeight,
     headingRow: !!document.querySelector(".ibp-heading-row > h1 + div > a.btn"),
-    // Title, Author, TDCJ #, Vendor, Date Ordered, then the buttons, spaced
-    // like the portal's own rows.
+    // Title, Author, TDCJ #, then the buttons, spaced like the portal's own
+    // rows; Vendor and Date Ordered are hidden.
+    vendorDate: [bookVendor, dateOrdered].map((e) => e.closest(".form-row").checkVisibility()),
     order: (() => {
       const row = (id) => document.getElementById(id).closest(".form-row, div").getBoundingClientRect();
-      const ids = ["bookTitle", "bookAuthor", "tdcj", "bookVendor", "dateOrdered", "button_search_inmate"];
+      const ids = ["bookTitle", "bookAuthor", "tdcj", "button_search_inmate"];
       const tops = ids.map((id) => row(id).top);
       const sorted = tops.every((t, i) => i === 0 || t > tops[i - 1]);
       const gap = (a, b) => Math.round(row(b).top - row(a).bottom);
       const even = gap("bookTitle", "bookAuthor");
-      return sorted && gap("bookAuthor", "tdcj") === even && gap("tdcj", "bookVendor") === even &&
-        gap("bookVendor", "dateOrdered") === even;
+      return sorted && gap("bookAuthor", "tdcj") === even;
     })(),
   };
-}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, order: true });
+}), { beside: true, instructions: false, searchOnScreen: true, headingRow: true, vendorDate: [false, false], order: true });
 const scan = async (t) => { await page.type("#ibp-scan-input", t); await page.keyboard.press("Enter"); };
 await scan("FED-12345678-1");
 assert.match(await page.$eval("#ibp-scan-status", e => e.textContent), /TDCJ \(TEX\) only/);
@@ -218,15 +218,10 @@ const tab = async (shift = false) => {
   return focused();
 };
 assert.equal(await focused(), "ibp-scan-input");
-// Vendor and Date Ordered are locked and skipped (and Search Inmate while
-// it's disabled); clicking Vendor's label doesn't get into it either.
+// The hidden Vendor and Date Ordered are skipped (and Search Inmate while
+// it's disabled).
 assert.deepEqual([await tab(), await tab(), await tab(), await tab(), await tab(true)],
   ["bookTitle", "bookAuthor", "tdcj", "ibp-scan-clear", "tdcj"]);
-assert.deepEqual(await page.evaluate(() => [bookVendor, dateOrdered].map((e) => getComputedStyle(e).pointerEvents)),
-  ["none", "none"]);
-await page.click('label[for="bookVendor"]');
-assert.equal(await focused(), "ibp-scan-input");
-await page.click("#tdcj");
 await page.keyboard.press("Escape");
 assert.equal(await focused(), "ibp-scan-input");
 assert.equal(await tab(true), "ibp-resource-guide"); // wraps around (Search Inmate is disabled)
