@@ -81,9 +81,11 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   Author or TDCJ # after a hand edit carries on: it searches if the book and
   inmate are in, or goes back to the scan box for what's missing. A short
   TDCJ # typed there gets its leading zeros.
-- With both in, it presses the portal's **Search Inmate**. The volunteer checks
-  the name and unit in the dialog and clicks **Submit Shipment for Inmate**
-  themselves. The extension never submits.
+- With both in, it presses the portal's **Search Inmate**. The volunteer
+  checks the name and unit in the dialog, and the book: the dialog covers
+  the form, so the extension adds the title and author (and any title
+  warning) under the inmate's details, and clicks **Submit Shipment for
+  Inmate** themselves. The extension never submits.
 
 ## Install
 

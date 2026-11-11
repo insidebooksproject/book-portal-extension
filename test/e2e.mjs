@@ -144,6 +144,11 @@ assert.equal(f.title, "Crime and Punishment");
 assert.equal(f.vendor, "Inside Book Project");
 assert.equal(f.tdcj, "01234567");
 assert.equal(f.inmate, "DOE, JOHN");
+// The dialog repeats the book under the inmate, since it covers the form.
+assert.deepEqual(await page.$$eval("#ibp-dialog-book .form-row", (rows) => rows.map((r) => r.textContent)),
+  ["Title:Crime and Punishment", "Author:Fyodor Dostoyevsky"]);
+assert.equal(await page.$eval("#ibp-dialog-book", (e) => e.checkVisibility()), true);
+assert.equal(await page.$eval("#ibp-dialog-book-check", (e) => e.checkVisibility()), false);
 assert.match(f.date, /^\d{4}-\d\d-\d\d$/);
 // Submit has focus, a scanner burst + Enter is ignored, a lone Enter submits.
 await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
@@ -217,6 +222,8 @@ await scan("TEX-3456789-1");
 await scan("07014203450851499");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.match(await st(), /^Check the inmate, .*Check the title matches the book: it came from a UPC\.$/);
+assert.equal(await page.$eval("#ibp-dialog-book-check", (e) => e.checkVisibility() && e.textContent),
+  "Check the title matches the book: it came from a UPC.");
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
 // A known UPC, then an old label the server doesn't know: the error keeps
 // the warning, and it's still there when the volunteer types the TDCJ # and

@@ -150,3 +150,26 @@ label[for="sid"],
   color: #a12020;
   font-weight: bold;
 }
+
+/* In the inmate dialog: the book being sent, under the inmate's details. */
+#ibp-dialog-book {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  padding-top: 0.5em;
+  border-top: 1px solid #ccc;
+}
+#ibp-dialog-book .form-input {
+  min-width: 0;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+}
+#ibp-dialog-book-check {
+  margin: 0;
+  padding: 0.4em 0.6em;
+  border: 2px solid #d39e00;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #533f03;
+  font-weight: bold;
+}

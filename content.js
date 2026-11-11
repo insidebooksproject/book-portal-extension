@@ -504,6 +504,31 @@
     if (heading) heading.after(dupNote, note);
     else detail.prepend(dupNote, note);
 
+    // The dialog covers the form, so it repeats the book (and any warning
+    // about it) under the inmate's details, in the dialog's own row style.
+    const bookBox = document.createElement("div");
+    bookBox.id = "ibp-dialog-book";
+    const bookRow = (label) => {
+      const row = document.createElement("div");
+      row.className = "form-row";
+      const b = document.createElement("b");
+      b.textContent = label;
+      const value = document.createElement("span");
+      value.className = "form-input";
+      row.append(b, value);
+      bookBox.append(row);
+      return value;
+    };
+    const titleOut = bookRow("Title:");
+    const authorOut = bookRow("Author:");
+    const bookNote = document.createElement("p");
+    bookNote.id = "ibp-dialog-book-check";
+    bookNote.className = "ibp-hidden";
+    bookBox.append(bookNote);
+    const buttonRow = submitBtn.parentElement;
+    if (buttonRow !== detail) buttonRow.before(bookBox);
+    else submitBtn.before(bookBox);
+
     new MutationObserver(() => {
       if (!detail.open) return;
       const tdcj = tdcjEl.value.trim();
@@ -513,6 +538,10 @@
         dupNote.textContent = `Already sent from this tab: “${dup.title}” to ${dup.name} at ${clock(dup.time)}. ` +
           "The portal can't undo a shipment: press Cancel unless a second copy is meant.";
       }
+      titleOut.textContent = titleEl.value;
+      authorOut.textContent = authorEl.value;
+      bookNote.classList.toggle("ibp-hidden", !bookCheck);
+      if (bookCheck) bookNote.textContent = bookCheck.text;
       note.classList.toggle("ibp-hidden", !sameInmate);
       if (sameInmate) {
         note.textContent = `Same inmate as the last book (${books(sameInmate.count)} so far). ` +
