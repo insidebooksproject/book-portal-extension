@@ -1,8 +1,11 @@
 // End-to-end test: runs the mock portal and drives the real extension in
-// headless Chromium. Needs a Chromium binary; the test ISBNs are canned in
-// the mock's /api/books, so no network is needed.
-//   npm install && npm run e2e      (CHROMIUM=/path/to/chromium to override)
+// headless Firefox (over WebDriver BiDi). Needs a Firefox binary; the test
+// ISBNs are canned in the mock's /api/books, so no network is needed.
+//   npm install && npm run e2e      (FIREFOX=/path/to/firefox to override)
+// Firefox ESR 140, as on the kiosk, can be downloaded with
+//   npx @puppeteer/browsers install firefox@esr_140.17.0esr
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import puppeteer from "puppeteer-core";
@@ -11,17 +14,35 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.env.E2E_PORT) || 18137;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
 await new Promise((r) => setTimeout(r, 800));
-const ext = root;
+const manifest = JSON.parse(readFileSync(root + "manifest.json", "utf8"));
+const addonId = manifest.browser_specific_settings.gecko.id;
+// Firefox gives each install a random moz-extension:// UUID; pinning it in
+// the profile lets the test open the options page. Saving a server in the
+// options asks for its origin, and there's no one to click Allow in the
+// prompt, so the profile grants optional permissions without one. Newer
+// Firefox (160) refuses WebDriver navigation to moz-extension:// pages unless
+// MOZ_REMOTE_ALLOW_SYSTEM_ACCESS is set.
+const extUuid = "5d6f5a3e-0b1c-4e2a-9f3d-1b2c3d4e5f60";
 const browser = await puppeteer.launch({
-  executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
-  enableExtensions: [ext], args: ["--no-first-run"],
+  browser: "firefox", executablePath: process.env.FIREFOX || "/usr/bin/firefox", headless: true,
+  env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+  extraPrefsFirefox: {
+    "extensions.webextensions.uuids": JSON.stringify({ [addonId]: extUuid }),
+    "extensions.webextOptionalPermissionPrompts": false,
+  },
 });
-// Open the portal only once the extension is installed (its service worker
-// is up); a page loaded earlier can miss its content script and CSS.
-const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
+// Install the extension as a temporary add-on (like about:debugging's Load
+// Temporary Add-on), and open the portal only once it is in: a page loaded
+// earlier can miss its content script and CSS.
+assert.equal(await browser.installExtension(root), addonId);
 const page = await browser.newPage();
 // A 1366x768 laptop's browser window shows about this much of the page.
-await page.setViewport({ width: 1366, height: 640 });
+// Firefox ESR 140 lacks the screen-orientation override puppeteer also sends;
+// the viewport itself is set, as checked below.
+await page.setViewport({ width: 1366, height: 640 }).catch((e) => {
+  if (!/setScreenOrientationOverride/.test(e.message)) throw e;
+});
+await page.waitForFunction(() => innerWidth === 1366 && innerHeight === 640, { timeout: 5000 });
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
 // The inmate section shows only the TDCJ # field and the buttons: the SID #
@@ -161,8 +182,9 @@ await page.keyboard.press("Enter");
 await new Promise((r) => setTimeout(r, 300));
 assert.ok(await page.$eval("#dialog_inmate_detail", (d) => d.open), "scan burst must not submit");
 await new Promise((r) => setTimeout(r, 200));
-await page.keyboard.press("Enter");
-await page.waitForNavigation();
+// Listen before pressing: Firefox can finish the navigation before a later
+// waitForNavigation starts.
+await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
 assert.match(await page.$eval("#div_shipment_confirmation_message", e => e.textContent), /Submission successful/);
 assert.equal(await page.evaluate(() => document.activeElement?.id), "ibp-scan-input");
 // The reloaded page keeps the last title/author and resets the vendor; the
@@ -186,8 +208,7 @@ assert.match(await page.$eval("#ibp-same-inmate", (e) => e.checkVisibility() && 
 assert.match(await st(), /^Same inmate as the last book \(DOE, JOHN\): .*Low confidence: check the title and author\.$/);
 await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
 await new Promise((r) => setTimeout(r, 200));
-await page.keyboard.press("Enter");
-await page.waitForNavigation();
+await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
 assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 2 books so far\. /);
 // The history lists both, newest first, highlighted as the inmate in the form.
 const historyRows = () => page.$$eval("#ibp-history tbody tr", (trs) => trs.map((tr) =>
@@ -300,17 +321,35 @@ assert.deepEqual(await page.evaluate(() => ({
   warning: document.getElementById("ibp-scan-warning").checkVisibility(),
 })), { vendorRow: true, vendor: "", dateRow: false, warning: true });
 assert.match(await page.$eval("#ibp-scan-warning", (e) => e.textContent), /no longer has “Inside Book Project”/);
-// Options: a saved server address (here the mock, already a host permission
-// so no prompt) is where the options page's test lookup goes.
-const extId = new URL(worker.url()).host;
+// Options: a saved server address (here the mock) is where the options
+// page's test lookup goes. Firefox asks for http://localhost:<port>/* even
+// though the manifest has http://localhost/* (it doesn't count as covering a
+// port); the prompt is off in this profile (see the launch above).
 const opts = await browser.newPage();
-await opts.goto(`chrome-extension://${extId}/options.html`);
+// The options page's CSP (script-src 'self') blocks the Function() that
+// waitForFunction() uses in Firefox, so poll it with evaluate() instead.
+const optsUntil = async (fn, timeout) => {
+  for (const end = Date.now() + timeout; ; await new Promise((r) => setTimeout(r, 100))) {
+    if (await opts.evaluate(fn).catch(() => false)) return;
+    assert.ok(Date.now() < end, `options page: timed out waiting for ${fn}`);
+  }
+};
+// Firefox's WebDriver BiDi sends no load events for moz-extension:// pages,
+// so goto() never resolves there: start the navigation and wait for the page.
+opts.goto(`moz-extension://${extUuid}/options.html`).catch(() => {});
+await optsUntil(() => location.protocol === "moz-extension:" && document.readyState === "complete", 5000);
+// Firefox granted the manifest's site access at install (the options page
+// would otherwise offer a Grant access button).
+assert.ok(await opts.evaluate(() => chrome.permissions.contains({ origins: [
+  ...chrome.runtime.getManifest().host_permissions,
+  ...chrome.runtime.getManifest().content_scripts.flatMap((c) => c.matches),
+] })), "the extension must have its host permissions");
 await opts.type("#server", `localhost:${port}/`);
 await opts.click("#save");
-await opts.waitForFunction(() => /^Saved/.test(document.getElementById("status").textContent), { timeout: 5000 });
+await optsUntil(() => /^Saved/.test(document.getElementById("status").textContent), 5000);
 assert.equal(await opts.$eval("#server", (e) => e.value), `http://localhost:${port}`);
 await opts.click("#test");
-await opts.waitForFunction(() => /Lookup works/.test(document.getElementById("status").textContent), { timeout: 10000 });
+await optsUntil(() => /Lookup works/.test(document.getElementById("status").textContent), 10000);
 assert.match(await opts.$eval("#status", (e) => e.textContent), /Crime and Punishment.*merged from the lookup sites/);
 await browser.close();
 server.kill();

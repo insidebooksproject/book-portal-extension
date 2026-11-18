@@ -57,7 +57,7 @@ document.getElementById("test").addEventListener("click", async () => {
 });
 
 // Firefox lets users switch off an MV3 extension's host access; offer to
-// grant it back. Chrome grants it at install, so this stays hidden there.
+// grant it back.
 const origins = [
   ...chrome.runtime.getManifest().host_permissions,
   ...chrome.runtime.getManifest().content_scripts.flatMap((c) => c.matches),

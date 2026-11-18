@@ -1,6 +1,6 @@
 // Looks up title/author for an ISBN (or a UPC), and the inmate for an old package label.
-// Runs in the service worker because content scripts can't make cross-origin
-// requests.
+// Runs in the background script because content scripts can't make
+// cross-origin requests.
 //
 // ISBNs are looked up on the IBP server (GET /api/books/{isbn}), which asks
 // ISBNdb, Open Library, Google Books and the Library of Congress and has
