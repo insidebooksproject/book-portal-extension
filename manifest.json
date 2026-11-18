@@ -48,13 +48,16 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "book-portal-scanner@ibp.jstarr.me",
-      "strict_min_version": "128.0",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
           "none"
         ]
       },
       "update_url": "https://bookportal.jstarr.me/firefox/updates.json"
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   },
   "icons": {
