@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
-# Signed Firefox add-ons (they contain API keys, so they're mounted in, not built in).
+# Signed Firefox add-ons (signed outside the image by deploy/sign-firefox.sh, so they are mounted in, not built in).
 FIREFOX_DIR = Path(os.environ.get("FIREFOX_DIR", HERE / "firefox"))
 BASE = "/BookPortal/protected/"
 
