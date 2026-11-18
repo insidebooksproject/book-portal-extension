@@ -109,10 +109,11 @@ async function lookupIsbn(isbn, senderUrl) {
 
 // Some mass-market paperbacks carry only a retail UPC (+ add-on) on the
 // cover. The IBP server maps it to an ISBN (GET /api/books/upc/{code}, code =
-// UPC + add-on) via UPCitemdb or what volunteers have taught it. Returns
-// {ok: true, isbn, upcSource, book} or {ok: false, reason, error}, reason
-// "notfound" (no ISBN known), "nobook" (with isbn: its ISBN is known, but not
-// the book), "invalid" or "unavailable" (server or UPC service down). No Open Library fallback: it doesn't know UPCs.
+// UPC + add-on) from the UPCs volunteers have saved. Returns {ok: true, isbn,
+// book} or {ok: false, reason, error}, reason "notfound" (no ISBN known),
+// "nobook" (with isbn: its ISBN is known, but not the book), "invalid" or
+// "unavailable" (server unreachable or failing). No Open Library fallback: it
+// doesn't know UPCs.
 async function lookupUpc(code, senderUrl) {
   try {
     const res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
@@ -133,7 +134,6 @@ async function lookupUpc(code, senderUrl) {
     return {
       ok: true,
       isbn: b.isbn,
-      upcSource: b.upc_source || null,
       book: {
         title: b.title,
         author: b.author || "",
@@ -149,7 +149,7 @@ async function lookupUpc(code, senderUrl) {
   }
 }
 
-// Teach the IBP server a UPC's ISBN (PUT /api/books/upc/{code}, 204), after
+// Save a UPC's ISBN on the IBP server (PUT /api/books/upc/{code}, 204), after
 // a UPC it didn't know was followed by an ISBN that looked up. Returns
 // {ok: true} or {ok: false, error}; 409 means it already maps to another ISBN.
 async function recordUpc(code, isbn, senderUrl) {

@@ -24,14 +24,12 @@
   let haveInmate = false;
   let lookupSeq = 0;
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
-  // an ISBN that looks up, the server is told that's this UPC's ISBN.
+  // an ISBN that looks up, the server saves it as this UPC's ISBN.
   let pendingUpc = null;
-  // A warning about the book: the title came from a UPC (a UPC can be on
-  // several titles), or the lookup had low confidence. status() adds it to
-  // every status line up to the submit, so the volunteer sees it while
+  // A warning about the book: the lookup had low confidence. status() adds it
+  // to every status line up to the submit, so the volunteer sees it while
   // checking the inmate; any new book scan, Clear or hand edit drops it.
   let bookCheck = null;
-  const UPC_CHECK = { text: "Check the title matches the book: it came from a UPC.", re: /Check the title matches the book/ };
   const LOW_CHECK = { text: "Low confidence: check the title and author.", re: /Low confidence/ };
   // Volunteers usually register several books for one inmate in a row, so
   // after a submit the inmate carries over: the next book scan searches the
@@ -54,8 +52,8 @@
   const sessionHistory = () => readSession(HISTORY_KEY) ?? [];
   const sameTitle = (a, b) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
   const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const FIND_ISBN = "Look for an ISBN barcode inside the front cover and scan that, or type the ISBN; " +
-    "or type the title and author.";
+  const FIND_ISBN = "If the book has an ISBN barcode (look inside the front cover), scan that, or type the ISBN; " +
+    "otherwise type the title and author.";
 
   // --- UI -----------------------------------------------------------------
   const panel = document.createElement("div");
@@ -247,8 +245,8 @@
     maybeSearch();
   }
 
-  // Teach the server a UPC's ISBN, in the background: whatever happens, the
-  // volunteer carries on.
+  // Save a UPC's ISBN on the server, in the background: whatever happens,
+  // the volunteer carries on.
   function recordUpc(code, isbn) {
     chrome.runtime.sendMessage({ type: "recordUpc", code, isbn }).then(
       (r) => { if (!r?.ok) console.warn(`IBP: couldn't save UPC ${code} → ISBN ${isbn}: ${r?.error}`); },
@@ -257,8 +255,9 @@
   }
 
   // A retail UPC (some mass-market paperbacks have no ISBN barcode on the
-  // cover): ask the IBP server which ISBN it is. A UPC can be shared by
-  // several titles, so the volunteer is always asked to check the title.
+  // cover): ask the IBP server, which knows the UPCs (with their add-on)
+  // that volunteers' ISBN scans have saved. An unknown one with an add-on is
+  // saved under the next ISBN that looks up.
   async function handleUpc(scan) {
     const code = upcCode(scan);
     const seq = ++lookupSeq;
@@ -280,22 +279,24 @@
         status(`UPC ${code} is ISBN ${res.isbn}, but the IBP server has no title for it. Type the title and author.`, "error");
         titleEl.focus();
       } else if (res?.reason === "notfound") {
-        if (upcLearnable(code)) pendingUpc = code;
-        status(`That's the book's UPC, not its ISBN, and the IBP server doesn't know its ISBN yet. ${FIND_ISBN}`, "error");
+        const learn = upcLearnable(code);
+        if (learn) pendingUpc = code;
+        status(`That's the book's UPC, not its ISBN, and the IBP server doesn't know it yet. ${FIND_ISBN}` +
+          (learn ? " An ISBN scanned or typed next is saved for this UPC, for the next copy." : ""), "error");
       } else if (res?.reason === "invalid") {
         status(`That's the book's UPC, not its ISBN, and the IBP server can't look it up. ${FIND_ISBN}`, "error");
       } else {
-        status(`That's the book's UPC, not its ISBN, and the UPC lookup is unavailable (${res?.error}). ${FIND_ISBN}`, "error");
+        status(`That's the book's UPC, not its ISBN, and the IBP server couldn't look it up (${res?.error}). ${FIND_ISBN}`, "error");
       }
       return;
     }
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
-    bookCheck = UPC_CHECK;
-    status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}. ` +
-      "Check the title matches the book in hand: one UPC can be on several titles." +
-      `${haveInmate ? "" : " Now scan the package label."}`, "ok");
+    bookCheck = res.book.confidence === "low" ? LOW_CHECK : null;
+    const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
+    status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}.` +
+      `${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
     maybeSearch();
   }
 

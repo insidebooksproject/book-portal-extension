@@ -83,11 +83,11 @@ const st = () => page.$eval("#ibp-scan-status", e => e.textContent);
 const statusMatches = (re) => page.waitForFunction((src) => new RegExp(src).test(
   document.getElementById("ibp-scan-status").textContent), { timeout: 5000 }, re.source);
 const clear = () => page.click("#ibp-scan-clear");
-// A UPC the (mock) IBP server knows fills the book, with a reminder to check it.
+// A UPC the (mock) IBP server knows fills the book.
 await scan("07014203450851499");
 await statusMatches(/found from UPC/);
 assert.equal(await page.$eval("#bookTitle", e => e.value), "Educated: A Memoir");
-assert.match(await st(), /Educated: A Memoir .*UPC 07014203450851499 as ISBN 9780399590504\. Check the title matches/);
+assert.match(await st(), /Educated: A Memoir .*UPC 07014203450851499 as ISBN 9780399590504\. Now scan the package label\.$/);
 await clear();
 assert.equal(await st(), "Scan a book, or the package label.");
 // A UPC whose ISBN is known but not the book asks for the title by hand.
@@ -95,15 +95,19 @@ await scan("07014203450812");
 await statusMatches(/UPC 07014203450812 is ISBN 9780306406157, but the IBP server has no title for it\. Type the title and author\./);
 assert.equal(await page.evaluate(() => document.activeElement?.id), "bookTitle");
 await clear();
-// The UPC service being down says so.
+// The IBP server failing says so.
 await scan("000000000000");
-await statusMatches(/UPC lookup is unavailable/);
+await statusMatches(/IBP server couldn't look it up \(IBP server HTTP 500\)/);
 assert.match(await st(), /inside the front cover/);
-// An unknown UPC + add-on asks for the ISBN; the ISBN scanned next teaches
-// the server, so the same UPC then looks up.
+// An unknown bare UPC asks for the ISBN, but nothing will be saved for it.
+await scan("036000291452");
+await statusMatches(/doesn't know it yet/);
+assert.doesNotMatch(await st(), /saved for this UPC/);
+// An unknown UPC + add-on asks for the ISBN; the ISBN scanned next is saved
+// for it on the server, so the same UPC then looks up.
 await scan("03600029145200799");
-await statusMatches(/doesn't know its ISBN yet/);
-assert.match(await st(), /UPC, not its ISBN.*inside the front cover/);
+await statusMatches(/doesn't know it yet/);
+assert.match(await st(), /UPC, not its ISBN.*inside the front cover.*saved for this UPC/);
 assert.equal(await page.$eval("#bookTitle", e => e.value), "");
 await scan("9780140449136");
 await statusMatches(/^Book: Crime and Punishment/);
@@ -214,32 +218,31 @@ assert.match(await page.$eval("#ibp-duplicate", (e) => e.checkVisibility() && e.
 await page.reload();
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
 assert.equal(await page.$eval("#tdcj", (e) => e.value), "");
-// Label first, then a UPC: the "check the title" warning is still showing
-// while the inmate dialog is open.
+// Label first, then a known UPC: the inmate dialog opens with the book and
+// no warning about it.
 await page.reload();
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
 await scan("TEX-3456789-1");
 await scan("07014203450851499");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
-assert.match(await st(), /^Check the inmate, .*Check the title matches the book: it came from a UPC\.$/);
-assert.equal(await page.$eval("#ibp-dialog-book-check", (e) => e.checkVisibility() && e.textContent),
-  "Check the title matches the book: it came from a UPC.");
-assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
-// A known UPC, then an old label the server doesn't know: the error keeps
-// the warning, and it's still there when the volunteer types the TDCJ # and
-// presses Search Inmate themselves.
+assert.match(await st(), /^Check the inmate, then press Enter \(or click “Submit Shipment for Inmate”\)\.$/);
+assert.equal(await page.$eval("#ibp-dialog-book-check", (e) => e.checkVisibility()), false);
+assert.equal(await page.$eval("#ibp-dialog-book", (e) => e.textContent), "Title:Educated: A MemoirAuthor:Tara Westover");
+// A low-confidence book, then an old label the server doesn't know: the
+// error keeps the warning, and it's still there when the volunteer types the
+// TDCJ # and presses Search Inmate themselves.
 await page.reload();
 await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
-await scan("07014203450851499");
-await statusMatches(/found from UPC/);
+await scan("9780451524935");
+await statusMatches(/^Book: 1984/);
 await scan("268000");
 await statusMatches(/no request 268000/);
-assert.match(await st(), /Check the title matches the book: it came from a UPC\.$/);
+assert.match(await st(), /Low confidence: check the title and author\.$/);
 await page.type("#tdcj", "03456789");
 await page.waitForFunction(() => !document.getElementById("button_search_inmate").disabled, { timeout: 5000 });
 await page.click("#button_search_inmate");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
-assert.match(await st(), /no request 268000.*Check the title matches the book: it came from a UPC\.$/);
+assert.match(await st(), /no request 268000.*Low confidence: check the title and author\.$/);
 assert.ok(await page.$eval("#ibp-scan-status", (e) => e.checkVisibility()));
 // Keyboard: Tab goes through the fields in the order they're shown, Esc goes
 // back to the scan box, and Enter in a field typed by hand carries on.
