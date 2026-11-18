@@ -1,6 +1,6 @@
 # ibp-book-portal-extension
 
-Chrome extension for the TDCJ Book Portal's **Add New Shipment** form
+Firefox extension for the TDCJ Book Portal's **Add New Shipment** form
 (`bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action`).
 A volunteer scans a book's ISBN and the IBP package label (or types the
 ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
@@ -90,24 +90,9 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 
 ## Install
 
-### Chrome / Chromium
-
-**Unpacked, for development:**
-
-1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → this folder.
-2. No API keys are needed: lookups go through the IBP server (see
-   ibp-backend's `[books]` config). **Extension options → Test book lookup**
-   checks that this computer can reach it. **IBP server** in the options
-   overrides `http://ibp-server.local` for this browser only, e.g. with the
-   Pi's tailnet address `http://100.119.68.125` to test off the LAN (saving
-   asks for access to that address; the manifest's
-   `optional_host_permissions` allow any). Versions before 0.5 kept keys in
-   the browser (built-in `keys.json`, the options page or browser policy);
-   0.5 deletes the ones saved in options, and any policy keys can be removed.
-
-### Firefox
-
-The same folder is also a Firefox extension. Signed, self-hosted builds:
+Firefox 140 or newer (Firefox for Android 142 or newer); the kiosk Chromebook
+runs Firefox ESR 140 (see `ibp-book-portal-kiosk`). Signed, self-hosted builds
+(unlisted on addons.mozilla.org):
 
 - **Install:** open <https://bookportal.jstarr.me/firefox/latest.xpi> in
   Firefox and click **Add**. It updates itself from
@@ -120,10 +105,20 @@ The same folder is also a Firefox extension. Signed, self-hosted builds:
   (gitignored), regenerates `updates.json`, and
   rsyncs that folder to `jstarr-beelink:/opt/mediaserver/bookportal/firefox/`,
   which the mock container serves at `/firefox/`. No redeploy needed.
-- **Try unsigned:** `about:debugging#/runtime/this-firefox` → **Load Temporary
-  Add-on…** → `manifest.json` (gone when Firefox restarts).
+- **Try unsigned, for development:** `about:debugging#/runtime/this-firefox`
+  → **Load Temporary Add-on…** → `manifest.json` (gone when Firefox restarts).
 - If the scan box doesn't appear, open the extension's options: if site access
   is off it shows a **Grant access** button.
+
+No API keys are needed: lookups go through the IBP server (see ibp-backend's
+`[books]` config). **Extension options → Test book lookup** checks that this
+computer can reach it. **IBP server** in the options overrides
+`http://ibp-server.local` for this browser only, e.g. with the Pi's tailnet
+address `http://100.119.68.125` to test off the LAN (saving asks for access to
+that address; the manifest's `optional_host_permissions` allow any). Versions
+before 0.5 kept keys in the browser (built-in `keys.json`, the options page or
+browser policy); 0.5 deletes the ones saved in options, and any policy keys can
+be removed.
 
 `npx web-ext lint --self-hosted` checks the package.
 
@@ -161,8 +156,9 @@ starts the mock portal and drives the extension (installed as a temporary
 add-on) through a whole shipment in headless Firefox (needs `/usr/bin/firefox`
 or `$FIREFOX`). To test on the kiosk's Firefox ESR 140, download one with
 `npx @puppeteer/browsers install firefox@esr_140.17.0esr --path <dir>` and
-point `FIREFOX` at the `firefox` binary it prints. After editing,
-press reload on the extension's card in `chrome://extensions` and reload the portal page.
+point `FIREFOX` at the `firefox` binary it prints. After editing, press
+**Reload** on the extension's card in `about:debugging#/runtime/this-firefox`
+and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs
 `searchType`/`searchValue` to `searchInmate` and opens `#dialog_inmate_detail`;
