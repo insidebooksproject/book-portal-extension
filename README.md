@@ -165,8 +165,11 @@ If the real portal's page changes, update the mock to match.
 ## Development
 
 `npm test` runs the ISBN/UPC/TDCJ parsing tests. `npm install && npm run e2e`
-starts the mock portal and drives the extension through a whole shipment in
-headless Chromium (needs `/usr/bin/chromium` or `$CHROMIUM`). After editing,
+starts the mock portal and drives the extension (installed as a temporary
+add-on) through a whole shipment in headless Firefox (needs `/usr/bin/firefox`
+or `$FIREFOX`). To test on the kiosk's Firefox ESR 140, download one with
+`npx @puppeteer/browsers install firefox@esr_140.17.0esr --path <dir>` and
+point `FIREFOX` at the `firefox` binary it prints. After editing,
 press reload on the extension's card in `chrome://extensions` and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs
