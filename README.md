@@ -125,8 +125,7 @@ The same folder is also a Firefox extension. Signed, self-hosted builds:
 - If the scan box doesn't appear, open the extension's options: if site access
   is off it shows a **Grant access** button.
 
-`npx web-ext lint --self-hosted` checks the package (one expected warning:
-Firefox ignores `background.service_worker`).
+`npx web-ext lint --self-hosted` checks the package.
 
 ## Mock portal
 
