@@ -8,7 +8,14 @@
 (() => {
   const VENDOR = "Inside Book Project";
   const MAXLEN = 100; // portal's title/author maxlength
-  const RESOURCE_GUIDE = { title: "Resource Guide", author: "Inside Books Project" };
+  // Titles with no ISBN that IBP sends often: each gets a button that fills
+  // it in as the book.
+  const PRESETS = [
+    { id: "ibp-resource-guide", button: "Resource Guide", title: "Resource Guide", author: "Inside Books Project" },
+    // Sylvia Rivera Law Project zine (2017):
+    // https://srlp.org/wp-content/uploads/2017/05/Self-Care-on-the-Inside-Guide.pdf
+    { id: "ibp-self-care", button: "Self-Care Zine", title: "Self-Care on the Inside", author: "Everett Redente" },
+  ];
 
   const $ = (id) => document.getElementById(id);
   const titleEl = $("bookTitle");
@@ -63,7 +70,7 @@
     <div class="ibp-scan-row">
       <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
       <button type="button" id="ibp-scan-clear">Clear</button>
-      <button type="button" id="ibp-resource-guide">Resource Guide</button>
+      ${PRESETS.map((p) => `<button type="button" id="${p.id}">${p.button}</button>`).join("")}
     </div>
     <div id="ibp-scan-status" role="status"></div>
     <div id="ibp-scan-warning" class="ibp-hidden" role="alert"></div>
@@ -377,19 +384,21 @@
     input.focus();
   });
 
-  // IBP's Resource Guide has no ISBN: the button fills it in as the book.
-  panel.querySelector("#ibp-resource-guide").addEventListener("click", () => {
-    lookupSeq++; // a pending book lookup must not overwrite it
-    pendingUpc = null;
-    bookCheck = null;
-    setValue(titleEl, RESOURCE_GUIDE.title);
-    setValue(authorEl, RESOURCE_GUIDE.author);
-    haveBook = true;
-    status(`Book: ${RESOURCE_GUIDE.title} (${RESOURCE_GUIDE.author}).` +
-      `${haveInmate ? "" : " Now scan the package label."}`, "ok");
-    input.focus();
-    maybeSearch();
-  });
+  // A preset button (a title with no ISBN) fills it in as the book.
+  for (const preset of PRESETS) {
+    panel.querySelector(`#${preset.id}`).addEventListener("click", () => {
+      lookupSeq++; // a pending book lookup must not overwrite it
+      pendingUpc = null;
+      bookCheck = null;
+      setValue(titleEl, preset.title);
+      setValue(authorEl, preset.author);
+      haveBook = true;
+      status(`Book: ${preset.title} (${preset.author}).` +
+        `${haveInmate ? "" : " Now scan the package label."}`, "ok");
+      input.focus();
+      maybeSearch();
+    });
+  }
 
   // Hand-typed title or TDCJ # also count.
   titleEl.addEventListener("input", (e) => {
