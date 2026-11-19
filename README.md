@@ -61,7 +61,8 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   in the form already went to that TDCJ # this session, the inmate dialog
   shows a red warning (the portal can't undo a shipment). Kept in the tab's
   `sessionStorage` (cleared when the tab closes), like the carry-over.
-- Buttons for titles with no ISBN, which count as the book scan:
+- Buttons (on a row under the scan box) for titles with no ISBN, which
+  count as the book scan:
   **Resource Guide** → title "Resource Guide", author "Inside Books
   Project"; **Self-Care Zine** → title "Self-Care on the Inside", author
   "Everett Redente" (the Sylvia Rivera Law Project's 2017 zine). They are

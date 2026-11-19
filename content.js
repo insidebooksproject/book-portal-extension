@@ -70,6 +70,8 @@
     <div class="ibp-scan-row">
       <input id="ibp-scan-input" type="text" autocomplete="off" spellcheck="false">
       <button type="button" id="ibp-scan-clear">Clear</button>
+    </div>
+    <div class="ibp-preset-row">
       ${PRESETS.map((p) => `<button type="button" id="${p.id}">${p.button}</button>`).join("")}
     </div>
     <div id="ibp-scan-status" role="status"></div>

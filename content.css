@@ -50,7 +50,9 @@
 }
 #ibp-scan-panel {
   box-sizing: border-box;
-  padding: 0.75em 1em;
+  /* Thin top and bottom, so the panel's extra button row still leaves
+     Search Inmate on a laptop screen. */
+  padding: 0.5em 1em;
   border: 2px solid #1f5fa8;
   border-radius: 6px;
   background: #eef4fb;
@@ -65,6 +67,14 @@
   display: flex;
   align-items: center;
   gap: 0.5em;
+}
+/* Buttons for titles with no ISBN, on their own row under the scan box so
+   the scan box keeps its width as more are added. */
+.ibp-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-top: 0.5em;
 }
 #ibp-scan-input {
   flex: 1;
