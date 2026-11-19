@@ -60,7 +60,8 @@ const LEGACY_RECENT_MIN = 264807;
 
 // Classify one scan or typed entry. `scanned` is true when the characters
 // arrived as a barcode scanner's burst rather than typed by hand.
-// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj},
+// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj} (with
+// `code`, the package's request code, when it was a package label),
 // {kind: "legacy", requestId} (an old numeric package label),
 // {kind: "upc", upc, addon} (a retail barcode some mass-market paperbacks
 // carry instead of the ISBN; addon is "" or its 2/5 digits), or
@@ -73,7 +74,10 @@ function classifyScan(raw, { scanned = false } = {}) {
     if (pkg[1] !== "TEX") {
       return { kind: "invalid", reason: `${pkg[1]} package: the Book Portal is for TDCJ (TEX) only` };
     }
-    return { kind: "tdcj", tdcj: pkg[2].padStart(8, "0") };
+    // `code` is the request code IBP knows the package by (as
+    // ibp-backend's labels.label_package_id writes it), to record the book.
+    const tdcj = pkg[2].padStart(8, "0");
+    return { kind: "tdcj", tdcj, code: `TEX-${tdcj}-${Number(pkg[3])}` };
   }
 
   const s = String(raw).toUpperCase().replace(/[\s-]/g, "");
@@ -144,6 +148,16 @@ function legacyLabelResult(requestId, inmate) {
   return { ok: true, tdcj: String(inmate.id).padStart(8, "0"), name };
 }
 
+// The confirmation number in the portal's message after a submit
+// ("Submission successful.  Confirmation #: 123"), or null if the message
+// isn't a success (e.g. "Shipment NOT saved: …").
+function confirmationNumber(text) {
+  const t = String(text ?? "");
+  if (/not saved|error|fail/i.test(t) || !/success/i.test(t)) return null;
+  const m = t.match(/Confirmation\s*(?:#|No\.?|Number)?\s*:?\s*([A-Za-z0-9-]{1,32})\b/i);
+  return m ? m[1] : null;
+}
+
 // Local date as YYYY-MM-DD for <input type="date">.
 function todayIso(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
@@ -151,5 +165,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, confirmationNumber, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

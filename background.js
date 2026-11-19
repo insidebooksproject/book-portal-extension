@@ -1,4 +1,5 @@
-// Looks up title/author for an ISBN (or a UPC), and the inmate for an old package label.
+// Looks up title/author for an ISBN (or a UPC), and the inmate for an old
+// package label, and records books the portal saved in IBP.
 // Runs in the background script because content scripts can't make
 // cross-origin requests.
 //
@@ -167,6 +168,76 @@ async function recordUpc(code, isbn, senderUrl) {
   }
 }
 
+// A book the portal saved, for a package scanned by its TEX label: record it
+// in IBP (POST /api/requests/{code}/portal-registrations), which marks the
+// package's matching book registered or adds it. Never follows a redirect.
+// Returns {ok: true}, or {ok: false, error, retry} (retry: the server
+// couldn't be reached or failed, so trying again later may work; a 4xx
+// refusal won't change).
+async function postRegistration(api, code, report) {
+  try {
+    const res = await fetch(`${api}/requests/${encodeURIComponent(code)}/portal-registrations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(report),
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.ok) return { ok: true };
+    const d = await res.json().catch(() => null);
+    const detail = typeof d?.detail === "string" ? d.detail.replace(/\.$/, "") : `IBP server HTTP ${res.status}`;
+    return { ok: false, error: detail, retry: res.status >= 500 };
+  } catch (e) {
+    return {
+      ok: false, retry: true,
+      error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`,
+    };
+  }
+}
+
+// Reports that couldn't reach the IBP server wait in local storage
+// (PENDING_KEY, at most MAX_PENDING, oldest dropped) with the API they were
+// for, and are retried with the next report to that same API, so a demo's
+// reports never go to the real server or the other way round. One storage
+// update at a time (pendingLock), as reports can overlap.
+const PENDING_KEY = "pendingRegistrations";
+const MAX_PENDING = 100;
+let pendingLock = Promise.resolve();
+function withPending(fn) {
+  const run = pendingLock.then(async () => {
+    const pending = (await chrome.storage.local.get(PENDING_KEY))[PENDING_KEY] ?? [];
+    const next = await fn(pending);
+    if (next) await chrome.storage.local.set({ [PENDING_KEY]: next.slice(-MAX_PENDING) });
+  });
+  pendingLock = run.catch(() => {});
+  return run;
+}
+
+async function retryPending(api) {
+  await withPending(async (pending) => {
+    const keep = [];
+    for (const p of pending) {
+      if (p.api !== api) { keep.push(p); continue; }
+      const r = await postRegistration(p.api, p.code, p.report);
+      if (!r.ok && r.retry) keep.push(p);
+      else if (!r.ok) console.warn(`IBP: dropped a queued registration for ${p.code}: ${r.error}`);
+    }
+    return keep;
+  });
+}
+
+async function recordRegistration(code, report, senderUrl) {
+  const api = await ibpApi(senderUrl);
+  const r = await postRegistration(api, code, report);
+  if (!r.ok && r.retry) {
+    await withPending(async (pending) => [...pending, { api, code, report, time: Date.now() }]);
+    return { ok: false, error: r.error, queued: true };
+  }
+  // The server answered, so try any queued reports for it (in the background).
+  retryPending(api).catch((e) => console.warn(`IBP: retrying queued registrations: ${e.message || e}`));
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const senderUrl = sender.url || sender.tab?.url;
   if (msg?.type === "lookupIsbn") {
@@ -179,6 +250,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg?.type === "recordUpc") {
     recordUpc(msg.code, msg.isbn, senderUrl).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "recordRegistration") {
+    recordRegistration(msg.code, msg.report, senderUrl).then(sendResponse);
     return true;
   }
   if (msg?.type === "lookupLegacy") {

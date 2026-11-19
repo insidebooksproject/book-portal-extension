@@ -30,6 +30,13 @@
   let haveBook = false;
   let haveInmate = false;
   let lookupSeq = 0;
+  // The book's ISBN (from an ISBN scan, or a UPC the server knows), and the
+  // package's request code when the inmate came from a TEX package label.
+  // With a code, a book the portal saves is recorded in IBP for that package
+  // (POST /api/requests/{code}/portal-registrations). A typed TDCJ # or an old
+  // numeric label has no code, so nothing is recorded.
+  let bookIsbn = null;
+  let packageCode = null;
   // A UPC (with add-on) the IBP server didn't know. If the next book scan is
   // an ISBN that looks up, the server saves it as this UPC's ISBN.
   let pendingUpc = null;
@@ -45,7 +52,7 @@
   // sessionStorage (cleared when the tab closes) carries it across the reload
   // that follows each submit: SUBMITTING_KEY is the inmate being submitted,
   // LAST_KEY the last one submitted and their book count.
-  let sameInmate = null; // { tdcj, name, count }
+  let sameInmate = null; // { tdcj, name, count, code }
   const SUBMITTING_KEY = "ibp-submitting";
   const LAST_KEY = "ibp-last-inmate";
   const books = (n) => `${n} book${n === 1 ? "" : "s"}`;
@@ -59,6 +66,9 @@
   const sessionHistory = () => readSession(HISTORY_KEY) ?? [];
   const sameTitle = (a, b) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
   const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // How long after Submit the portal's confirmation still counts (a slow
+  // portal; a page loaded much later is not that submit's answer).
+  const SUBMIT_WINDOW_MS = 10 * 60 * 1000;
   const FIND_ISBN = "If the book has an ISBN barcode (look inside the front cover), scan that, or type the ISBN; " +
     "otherwise type the title and author.";
 
@@ -102,7 +112,9 @@
 
   // An empty status shows the idle prompt instead (on load, after Clear).
   const IDLE = "Scan a book, or the package label.";
+  let statusGen = 0; // counts status() calls, so a late answer doesn't overwrite a newer line
   function status(text, kind = "info") {
+    statusGen++;
     if (bookCheck && text && !bookCheck.re.test(text)) text += ` ${bookCheck.text}`;
     statusEl.textContent = text || IDLE;
     statusEl.dataset.kind = text ? kind : "idle";
@@ -229,6 +241,7 @@
     pendingUpc = null;
     bookCheck = null;
     haveBook = false;
+    bookIsbn = isbn; // still the book's ISBN if the title is typed by hand
     setValue(titleEl, "");
     setValue(authorEl, "");
     status(`Looking up ISBN ${isbn}…`);
@@ -273,6 +286,7 @@
     pendingUpc = null;
     bookCheck = null;
     haveBook = false;
+    bookIsbn = null;
     setValue(titleEl, "");
     setValue(authorEl, "");
     status(`Looking up UPC ${code}…`);
@@ -285,6 +299,7 @@
     if (seq !== lookupSeq) return; // a newer scan superseded this one
     if (!res?.ok) {
       if (res?.reason === "nobook") {
+        bookIsbn = res.isbn;
         status(`UPC ${code} is ISBN ${res.isbn}, but the IBP server has no title for it. Type the title and author.`, "error");
         titleEl.focus();
       } else if (res?.reason === "notfound") {
@@ -302,6 +317,7 @@
     setValue(titleEl, res.book.title.slice(0, MAXLEN));
     setValue(authorEl, res.book.author.slice(0, MAXLEN));
     haveBook = true;
+    bookIsbn = res.isbn;
     bookCheck = res.book.confidence === "low" ? LOW_CHECK : null;
     const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
     status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}.` +
@@ -309,9 +325,10 @@
     maybeSearch();
   }
 
-  function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`) {
+  function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`, code = null) {
     legacySeq++; // a pending old-label lookup must not overwrite this
     sameInmate = null;
+    packageCode = code;
     setValue(sidEl, ""); // the portal searches by SID if it's filled
     setValue(tdcjEl, tdcj);
     haveInmate = true;
@@ -324,6 +341,7 @@
   async function handleLegacy(requestId) {
     const seq = ++legacySeq;
     sameInmate = null;
+    packageCode = null;
     haveInmate = false;
     setValue(tdcjEl, "");
     status(`Old package label ${requestId}: looking it up on the IBP server…`);
@@ -368,7 +386,7 @@
     input.value = "";
     const scan = classifyScan(raw, { scanned });
     if (scan.kind === "isbn") handleIsbn(scan.isbn);
-    else if (scan.kind === "tdcj") handleTdcj(scan.tdcj);
+    else if (scan.kind === "tdcj") handleTdcj(scan.tdcj, undefined, scan.code ?? null);
     else if (scan.kind === "legacy") handleLegacy(scan.requestId);
     else if (scan.kind === "upc") handleUpc(scan);
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
@@ -380,6 +398,7 @@
     pendingUpc = null;
     bookCheck = null;
     sameInmate = null;
+    bookIsbn = packageCode = null;
     haveBook = haveInmate = false;
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
@@ -392,6 +411,7 @@
       lookupSeq++; // a pending book lookup must not overwrite it
       pendingUpc = null;
       bookCheck = null;
+      bookIsbn = null;
       setValue(titleEl, preset.title);
       setValue(authorEl, preset.author);
       haveBook = true;
@@ -409,7 +429,7 @@
   });
   tdcjEl.addEventListener("input", (e) => {
     haveInmate = tdcjEl.value.trim() !== "";
-    if (e.isTrusted) sameInmate = null; // typed by the volunteer
+    if (e.isTrusted) sameInmate = packageCode = null; // typed by the volunteer
     renderHistory();
   });
 
@@ -562,12 +582,17 @@
       setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
     }).observe(detail, { attributes: true, attributeFilter: ["open"] });
 
-    // Remember who's being submitted, for the carry-over after the reload.
+    // Remember what's being submitted, for the carry-over after the reload
+    // and to record the book in IBP once the portal confirms it. `shown` is
+    // the confirmation number already on the page (from the last submit), so
+    // only a new one counts.
     submitBtn.addEventListener("click", () => {
       const tdcj = tdcjEl.value.trim();
       if (tdcj) {
         writeSession(SUBMITTING_KEY, {
-          tdcj, name: $("inmateName")?.textContent.trim() || "", title: titleEl.value.trim(), time: Date.now(),
+          tdcj, name: $("inmateName")?.textContent.trim() || "", title: titleEl.value.trim(),
+          author: authorEl.value.trim(), isbn: bookIsbn, code: packageCode,
+          shown: shownConfirmation(), time: Date.now(),
         });
       }
     }, true);
@@ -617,22 +642,69 @@
   status("");
 
   // Right after a successful submit (not on a later reload), carry the inmate
-  // over to the next book.
+  // over to the next book, and record the book in IBP if it came with a
+  // package label. A submit counts as saved only if the page arrived by
+  // navigation (the portal's redirect, not a reload or Back), shows a success
+  // message with a confirmation number other than the one showing at Submit,
+  // and within SUBMIT_WINDOW_MS of it.
   const submitted = readSession(SUBMITTING_KEY);
   writeSession(SUBMITTING_KEY, null);
-  if ($("div_shipment_confirmation_message") && submitted?.tdcj) {
+  const confirmation = shownConfirmation();
+  const navigation = performance.getEntriesByType?.("navigation")?.[0]?.type;
+  const saved = submitted?.tdcj && confirmation && confirmation !== submitted.shown &&
+    Date.now() - submitted.time < SUBMIT_WINDOW_MS && !["reload", "back_forward"].includes(navigation);
+  if (saved) {
     const last = readSession(LAST_KEY);
     const count = last?.tdcj === submitted.tdcj ? last.count + 1 : 1;
     writeSession(HISTORY_KEY, [submitted, ...sessionHistory()].slice(0, HISTORY_MAX));
-    sameInmate = { tdcj: submitted.tdcj, name: submitted.name, count };
+    sameInmate = { tdcj: submitted.tdcj, name: submitted.name, count, code: submitted.code ?? null };
     writeSession(LAST_KEY, sameInmate);
     setValue(tdcjEl, sameInmate.tdcj);
     haveInmate = true;
-    status(`Same inmate: ${sameInmate.name} (TDCJ # ${sameInmate.tdcj}), ${books(count)} so far. ` +
-      "Scan the next book, or the next package's label.", "ok");
+    packageCode = sameInmate.code;
+    const carried = `Same inmate: ${sameInmate.name} (TDCJ # ${sameInmate.tdcj}), ${books(count)} so far. ` +
+      "Scan the next book, or the next package's label.";
+    status(carried, "ok");
+    if (submitted.code) recordInIbp(submitted, confirmation, carried);
   } else {
     writeSession(LAST_KEY, null);
+    if (submitted?.tdcj && $("div_shipment_confirmation_message")) {
+      status("The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.", "error");
+    }
   }
   renderHistory();
   input.focus();
+
+  // The confirmation number in the portal's message on this page, if it is
+  // a success message.
+  function shownConfirmation() {
+    return confirmationNumber($("div_shipment_confirmation_message")?.textContent);
+  }
+
+  // Record a book the portal saved in IBP, for its package. The background
+  // worker sends it, and keeps it to retry if the IBP server can't be
+  // reached. The result is added to the status line unless something newer
+  // has replaced it.
+  async function recordInIbp(book, confirmation, line) {
+    status(`${line} Recording it in IBP…`, "ok");
+    const gen = statusGen;
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({
+        type: "recordRegistration",
+        code: book.code,
+        report: {
+          isbn: book.isbn ?? null, title: book.title, author: book.author,
+          tdcj_number: book.tdcj, confirmation_number: confirmation,
+        },
+      });
+    } catch (e) {
+      res = { ok: false, error: String(e.message || e) };
+    }
+    const result = res?.ok ? `Recorded in IBP for package ${book.code}.` :
+      `Not recorded in IBP for package ${book.code} (${res?.error})` +
+      (res?.queued ? "; it's retried with the next book." : "; tell whoever looks after IBP.");
+    if (gen === statusGen) status(`${line} ${result}`, res?.ok ? "ok" : "error");
+    else if (!res?.ok) console.warn(`IBP: ${result}`);
+  }
 })();

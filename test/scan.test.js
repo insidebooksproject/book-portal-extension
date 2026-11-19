@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, confirmationNumber, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -28,8 +28,8 @@ test("TDCJ numbers are zero-padded to 8 digits", () => {
 });
 
 test("IBP package label gives the TDCJ number", () => {
-  assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567" });
-  assert.deepEqual(classifyScan("tex-01234567-12\n"), { kind: "tdcj", tdcj: "01234567" });
+  assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567", code: "TEX-01234567-2" });
+  assert.deepEqual(classifyScan("tex-01234567-012\n"), { kind: "tdcj", tdcj: "01234567", code: "TEX-01234567-12" });
 });
 
 test("federal package labels are rejected", () => {
@@ -113,4 +113,14 @@ test("only UPCs with an add-on can be learned", () => {
   assert.ok(!upcLearnable("0360002914521"));
   assert.ok(!upcLearnable("036000291452123"));
   assert.ok(!upcLearnable(""));
+});
+
+test("the confirmation number is read only from a success message", () => {
+  assert.equal(confirmationNumber("Submission successful.  Confirmation #: 123"), "123");
+  assert.equal(confirmationNumber("\n  Submission successful. Confirmation #:A-77\n"), "A-77");
+  assert.equal(confirmationNumber("Submission successful. Confirmation Number: 9001"), "9001");
+  assert.equal(confirmationNumber("Shipment NOT saved: missing title or inmate."), null);
+  assert.equal(confirmationNumber("Submission successful."), null);
+  assert.equal(confirmationNumber(""), null);
+  assert.equal(confirmationNumber(null), null);
 });
