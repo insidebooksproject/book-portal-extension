@@ -310,6 +310,14 @@ await page.click("#ibp-resource-guide");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
   ["Resource Guide", "Inside Books Project", "04567890"]);
+// So does the Self-Care Zine button.
+await page.reload();
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await scan("TEX-4567890-1");
+await page.click("#ibp-self-care");
+await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
+  ["Self-Care on the Inside", "Everett Redente", "04567890"]);
 // If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
 // in the panel says why. The mock's ?novendor=1 leaves IBP out.
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);

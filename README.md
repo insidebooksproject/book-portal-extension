@@ -61,8 +61,11 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   in the form already went to that TDCJ # this session, the inmate dialog
   shows a red warning (the portal can't undo a shipment). Kept in the tab's
   `sessionStorage` (cleared when the tab closes), like the carry-over.
-- **Resource Guide** button → title "Resource Guide", author "Inside Books
-  Project" (the guide has no ISBN); it counts as the book scan.
+- Buttons for titles with no ISBN, which count as the book scan:
+  **Resource Guide** → title "Resource Guide", author "Inside Books
+  Project"; **Self-Care Zine** → title "Self-Care on the Inside", author
+  "Everett Redente" (the Sylvia Rivera Law Project's 2017 zine). They are
+  listed in `PRESETS` in `content.js`.
 - Vendor is always **Inside Book Project** and Date Ordered always today,
   and both rows are hidden (the portal still reads the fields). If the
   portal's vendor list ever loses Inside Book Project, Vendor shows again so
@@ -76,8 +79,8 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   without scrolling. IBP doesn't use SID numbers; the confirm dialog hides
   its SID line too.
 - **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
-  Search Inmate and around (the order they're shown; the panel's Clear and
-  Resource Guide buttons are skipped), Esc goes back to the scan box (in the
+  Search Inmate and around (the order they're shown; the panel's buttons
+  are skipped), Esc goes back to the scan box (in the
   inmate dialog it's Cancel, which also returns there), and Enter in Title,
   Author or TDCJ # after a hand edit carries on: it searches if the book and
   inmate are in, or goes back to the scan box for what's missing. A short
