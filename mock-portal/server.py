@@ -15,6 +15,7 @@ import itertools
 import json
 import time
 import os
+import re
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -188,6 +189,46 @@ def register(code: str, item_id: str, revision) -> tuple[int, dict]:
     return 201, queue_entry(entry)
 
 
+# Stand-in for ibp-backend's POST /api/requests/{code}/portal-registrations
+# (scan mode records each book the portal saves for a TEX package label).
+# Kept in memory; the same confirmation number again for a package is a
+# retry (200). Test hook: FAIL_REPORTS answers the next N with a 503.
+PORTAL_REGISTRATIONS: list[dict] = []
+FAIL_REPORTS = [0]
+# Test hook: the wording of the success message ({id} is the confirmation
+# number), to try wordings the real portal might use.
+SUCCESS_MESSAGE_DEFAULT = "Submission successful.  Confirmation #: {id}"
+SUCCESS_MESSAGE = [SUCCESS_MESSAGE_DEFAULT]
+
+
+def portal_registration(code: str, body) -> tuple[int, dict]:
+    if FAIL_REPORTS[0]:
+        FAIL_REPORTS[0] -= 1
+        return 503, {"detail": "Service unavailable."}
+    if not isinstance(body, dict):
+        return 422, {"detail": "Expected a JSON object."}
+    m = re.fullmatch(r"TEX-(\d{1,8})-(\d+)", code, re.IGNORECASE)
+    if not m:
+        return 404, {"detail": "Request not found."}
+    fields = {k: body.get(k) for k in ("isbn", "title", "author", "tdcj_number", "confirmation_number")}
+    text_ok = all(isinstance(fields[k], str) and 3 <= len(fields[k].strip()) <= 100 for k in ("title", "author"))
+    if not text_ok or not re.fullmatch(r"\d{8}", str(fields["tdcj_number"])) \
+            or not re.fullmatch(r"[A-Za-z0-9-]{1,32}", str(fields["confirmation_number"])) \
+            or fields["isbn"] is not None and not re.fullmatch(r"\d{13}", str(fields["isbn"])):
+        return 422, {"detail": "Invalid report."}
+    if fields["tdcj_number"] != m[1].zfill(8):
+        return 409, {"detail": "The portal shipment is for a different inmate."}
+    code = f"TEX-{m[1].zfill(8)}-{int(m[2])}"
+    old = next((r for r in PORTAL_REGISTRATIONS
+                if r["code"] == code and r["confirmation_number"] == fields["confirmation_number"]), None)
+    if old:
+        return 200, old
+    PORTAL_REGISTRATIONS.append({"code": code, **fields})
+    del PORTAL_REGISTRATIONS[:-MAX_QUEUE]
+    print(f"mock portal registration: {PORTAL_REGISTRATIONS[-1]}", flush=True)
+    return 201, PORTAL_REGISTRATIONS[-1]
+
+
 def legacy_request(request_id: int):
     if not 0 < request_id <= LEGACY_MAX or request_id % 1000 == 0:
         return None
@@ -241,6 +282,11 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
       the ISBN is sent to Open Library (openlibrary.org) directly.</li>
   <li>For an old package label, it sends the label's request number to that same
       server to find the inmate it was for.</li>
+  <li>When the portal saves a shipment for a book scanned with an IBP package
+      label, it tells that same server which book (ISBN, title, author), which
+      package and TDCJ number, and the portal's confirmation number, so Inside Books
+      Project knows what was sent. If the server can't be reached, it keeps that in
+      the browser's extension storage and sends it later.</li>
   <li>Batch registration loads the books Inside Books Project has recorded (title,
       author, TDCJ number and IBP package code) from that same server, and tells it
       which ones the volunteer submitted. It keeps the batch in progress in the
@@ -409,7 +455,7 @@ class Handler(BaseHTTPRequestHandler):
             sid = q.get("shipment.id", [""])[0]
             s = next((s for s in SHIPMENTS if str(s["id"]) == sid), None)
             if s:
-                return self.send(entry(f"Submission successful.  Confirmation #: {s['id']}", s))
+                return self.send(entry(SUCCESS_MESSAGE[0].replace("{id}", str(s["id"])), s))
             if "novendor" in q:  # ?novendor=1, for testing: a vendor list without IBP
                 return self.send(entry(vendors=[v for v in VENDORS if v != "Inside Book Project"]))
             return self.send(entry())
@@ -417,6 +463,9 @@ class Handler(BaseHTTPRequestHandler):
             SHIPMENTS.clear()
             QUEUE[:] = demo_queue()
             REGISTRATIONS.clear()
+            PORTAL_REGISTRATIONS.clear()
+            FAIL_REPORTS[0] = 0
+            SUCCESS_MESSAGE[0] = SUCCESS_MESSAGE_DEFAULT
             UPC_LEARNED.clear()
             return self.redirect(BASE + "dashboard.action")
         if path in ("/privacy", "/privacy.html"):
@@ -459,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(body).encode(), "application/json")
         if path == "/api/_mock/registrations":
             return self.send(json.dumps(REGISTRATIONS).encode(), "application/json")
+        if path == "/api/_mock/portal-registrations":
+            return self.send(json.dumps(PORTAL_REGISTRATIONS).encode(), "application/json")
         if path.startswith("/packages/"):
             code = urllib.parse.unquote(path.rsplit("/", 1)[1])
             return self.send(page("IBP package", f"<h1>{html.escape(code)}</h1>"
@@ -530,6 +581,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/_mock/delay":
             REPORT_DELAY[0] = float((self.json_body() or {}).get("seconds") or 0)
             return self.send(b"{}", "application/json")
+        if path == "/api/_mock/success-message":
+            text = (self.json_body() or {}).get("text")
+            SUCCESS_MESSAGE[0] = text[:200] if isinstance(text, str) and text else SUCCESS_MESSAGE_DEFAULT
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/fail-reports":
+            FAIL_REPORTS[0] = int((self.json_body() or {}).get("count") or 0)
+            return self.send(b"{}", "application/json")
+        # /api/requests/{code}/portal-registrations
+        if len(parts) == 5 and parts[1:3] == ["api", "requests"] and parts[4] == "portal-registrations":
+            status, data = portal_registration(urllib.parse.unquote(parts[3]), self.json_body())
+            return self.send(json.dumps(data).encode(), "application/json", status)
         if path == "/api/_mock/drop-submit":
             DROP_SUBMITS[0] += 1
             return self.send(b"{}", "application/json")

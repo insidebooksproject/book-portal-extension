@@ -195,6 +195,15 @@ assert.deepEqual(after, { title: "", vendor: "Inside Book Project", more: true }
 // Next book, same inmate: the TDCJ # carries over and the status says so.
 assert.equal(await page.$eval("#tdcj", (e) => e.value), "01234567");
 assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 1 book so far\. /);
+// The book came with a package label, so it's recorded in (mock) IBP for
+// that package, with the portal's confirmation number.
+await statusMatches(/ Recorded in IBP for package TEX-01234567-2\.$/);
+const portalRegistrations = async () =>
+  (await fetch(`http://localhost:${port}/api/_mock/portal-registrations`)).json();
+assert.deepEqual(await portalRegistrations(), [{
+  code: "TEX-01234567-2", isbn: "9780140449136", title: "Crime and Punishment",
+  author: "Fyodor Dostoyevsky", tdcj_number: "01234567", confirmation_number: "1",
+}]);
 // Search Inmate starts disabled (no book yet) and must still be pressed.
 assert.ok(await page.$eval("#button_search_inmate", (b) => b.disabled));
 // The book is looked up on the (mock) IBP server and searches the same
@@ -210,6 +219,10 @@ await page.waitForFunction(() => document.activeElement?.id === "button_submit_s
 await new Promise((r) => setTimeout(r, 200));
 await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
 assert.match(await st(), /^Same inmate: DOE, JOHN \(TDCJ # 01234567\), 2 books so far\. /);
+// The carried-over inmate keeps the package: this book is recorded for it too.
+await statusMatches(/ Recorded in IBP for package TEX-01234567-2\.$/);
+assert.deepEqual((await portalRegistrations()).map((r) => [r.code, r.title, r.confirmation_number]),
+  [["TEX-01234567-2", "Crime and Punishment", "1"], ["TEX-01234567-2", "1984", "2"]]);
 // The history lists both, newest first, highlighted as the inmate in the form.
 const historyRows = () => page.$$eval("#ibp-history tbody tr", (trs) => trs.map((tr) =>
   [tr.className, ...[...tr.cells].slice(1).map((td) => td.textContent)]));
@@ -318,6 +331,72 @@ await page.click("#ibp-self-care");
 await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
 assert.deepEqual(await page.evaluate(() => [bookTitle.value, bookAuthor.value, tdcj.value]),
   ["Self-Care on the Inside", "Everett Redente", "04567890"]);
+// Recording in IBP: a report that can't reach the server is kept and sent
+// with the next one; a typed TDCJ # records nothing; a shipment the portal
+// refuses records nothing and isn't added to the history.
+const submitShown = async () => {
+  await page.waitForFunction(() => document.getElementById("dialog_inmate_detail").open, { timeout: 15000 });
+  await page.waitForFunction(() => document.activeElement?.id === "button_submit_shipment_to_inmate");
+  await new Promise((r) => setTimeout(r, 200));
+  await Promise.all([page.waitForNavigation(), page.keyboard.press("Enter")]);
+};
+await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action`);
+await page.waitForSelector("#ibp-scan-input", { timeout: 5000 });
+await fetch(`http://localhost:${port}/api/_mock/fail-reports`, { method: "POST", body: JSON.stringify({ count: 1 }) });
+await scan("TEX-3456789-4");
+await scan("9780140449136");
+await submitShown();
+await statusMatches(/ Not recorded in IBP for package TEX-03456789-4 \(Service unavailable\); it's retried with the next book\.$/);
+assert.equal((await portalRegistrations()).length, 2);
+await scan("9780399590504");
+await submitShown();
+await statusMatches(/ Recorded in IBP for package TEX-03456789-4\.$/);
+for (let i = 0; ; i++) {
+  const rows = (await portalRegistrations()).filter((r) => r.code === "TEX-03456789-4");
+  if (rows.length === 2) {
+    assert.deepEqual(rows.map((r) => r.title).sort(), ["Crime and Punishment", "Educated: A Memoir"]);
+    break;
+  }
+  assert.ok(i < 50, "the kept report must be sent with the next one");
+  await new Promise((r) => setTimeout(r, 100));
+}
+const recorded = (await portalRegistrations()).length;
+await clear();
+await page.type("#ibp-scan-input", "3456789", { delay: 120 });
+await page.keyboard.press("Enter");
+await scan("9780140449136");
+await submitShown();
+await statusMatches(/^Same inmate: /);
+await new Promise((r) => setTimeout(r, 300));
+assert.doesNotMatch(await st(), /IBP/);
+assert.equal((await portalRegistrations()).length, recorded);
+const historyCount = (await historyRows()).length;
+await clear();
+await scan("TEX-3456789-4");
+await page.click("#bookTitle");
+await page.keyboard.type("Algebra <Second Edition>");
+await page.click("#bookAuthor");
+await page.keyboard.type("I. M. Gelfand");
+await page.keyboard.press("Enter");
+await submitShown();
+assert.match(await page.$eval("#div_shipment_confirmation_message", (e) => e.textContent), /NOT saved/);
+assert.equal(await st(), "The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.");
+assert.equal((await portalRegistrations()).length, recorded);
+assert.equal((await historyRows()).length, historyCount);
+// A success message with no confirmation number the extension can read (the
+// real portal's wording isn't confirmed): the shipment still counts (history,
+// same inmate), but nothing is recorded in IBP and the status says why.
+const mockMessage = (text) => fetch(`http://localhost:${port}/api/_mock/success-message`,
+  { method: "POST", body: JSON.stringify({ text }) });
+await mockMessage("Your shipment was saved.");
+await clear();
+await scan("TEX-3456789-4");
+await scan("9780451524935");
+await submitShown();
+await statusMatches(/^Same inmate: .* Not recorded in IBP for package TEX-03456789-4: the portal's message shows no confirmation number\./);
+assert.equal((await portalRegistrations()).length, recorded);
+assert.equal((await historyRows()).length, historyCount + 1);
+await mockMessage(null);
 // If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
 // in the panel says why. The mock's ?novendor=1 leaves IBP out.
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);
