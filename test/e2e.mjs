@@ -383,6 +383,20 @@ assert.match(await page.$eval("#div_shipment_confirmation_message", (e) => e.tex
 assert.equal(await st(), "The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.");
 assert.equal((await portalRegistrations()).length, recorded);
 assert.equal((await historyRows()).length, historyCount);
+// A success message with no confirmation number the extension can read (the
+// real portal's wording isn't confirmed): the shipment still counts (history,
+// same inmate), but nothing is recorded in IBP and the status says why.
+const mockMessage = (text) => fetch(`http://localhost:${port}/api/_mock/success-message`,
+  { method: "POST", body: JSON.stringify({ text }) });
+await mockMessage("Your shipment was saved.");
+await clear();
+await scan("TEX-3456789-4");
+await scan("9780451524935");
+await submitShown();
+await statusMatches(/^Same inmate: .* Not recorded in IBP for package TEX-03456789-4: the portal's message shows no confirmation number\./);
+assert.equal((await portalRegistrations()).length, recorded);
+assert.equal((await historyRows()).length, historyCount + 1);
+await mockMessage(null);
 // If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
 // in the panel says why. The mock's ?novendor=1 leaves IBP out.
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);

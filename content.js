@@ -643,15 +643,19 @@
 
   // Right after a successful submit (not on a later reload), carry the inmate
   // over to the next book, and record the book in IBP if it came with a
-  // package label. A submit counts as saved only if the page arrived by
-  // navigation (the portal's redirect, not a reload or Back), shows a success
-  // message with a confirmation number other than the one showing at Submit,
-  // and within SUBMIT_WINDOW_MS of it.
+  // package label. A submit counts as saved if the page arrived by
+  // navigation (the portal's redirect, not a reload or Back) within
+  // SUBMIT_WINDOW_MS of it and shows a message that isn't a refusal; a
+  // confirmation number in it must not be the one showing at Submit. The
+  // book is recorded in IBP only with a confirmation number: if the portal's
+  // wording ever hides it, the shipment still counts here, as it always has.
   const submitted = readSession(SUBMITTING_KEY);
   writeSession(SUBMITTING_KEY, null);
-  const confirmation = shownConfirmation();
+  const message = $("div_shipment_confirmation_message")?.textContent ?? null;
+  const confirmation = confirmationNumber(message);
   const navigation = performance.getEntriesByType?.("navigation")?.[0]?.type;
-  const saved = submitted?.tdcj && confirmation && confirmation !== submitted.shown &&
+  const saved = submitted?.tdcj && message !== null && !shipmentRefused(message) &&
+    (confirmation === null || confirmation !== submitted.shown) &&
     Date.now() - submitted.time < SUBMIT_WINDOW_MS && !["reload", "back_forward"].includes(navigation);
   if (saved) {
     const last = readSession(LAST_KEY);
@@ -665,10 +669,15 @@
     const carried = `Same inmate: ${sameInmate.name} (TDCJ # ${sameInmate.tdcj}), ${books(count)} so far. ` +
       "Scan the next book, or the next package's label.";
     status(carried, "ok");
-    if (submitted.code) recordInIbp(submitted, confirmation, carried);
+    if (submitted.code && confirmation) {
+      recordInIbp(submitted, confirmation, carried);
+    } else if (submitted.code) {
+      status(`${carried} Not recorded in IBP for package ${submitted.code}: the portal's message shows no ` +
+        "confirmation number. Tell whoever looks after the IBP scanner extension.", "error");
+    }
   } else {
     writeSession(LAST_KEY, null);
-    if (submitted?.tdcj && $("div_shipment_confirmation_message")) {
+    if (submitted?.tdcj && message !== null) {
       status("The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.", "error");
     }
   }

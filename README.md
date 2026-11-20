@@ -64,11 +64,14 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   status line says whether it was recorded. If the server can't be reached,
   the report is kept in the extension's local storage and sent with the
   next one; the same confirmation number again is harmless. A typed TDCJ #
-  or an old numeric label records nothing. A submit counts as saved only if
-  the page after it came by navigation (not a reload or Back), within 10
-  minutes, and shows a success message with a new confirmation number; a
-  "Shipment NOT saved" message says nothing was recorded, and isn't added
-  to the history below.
+  or an old numeric label records nothing. A submit counts as saved if the
+  page after it came by navigation (not a reload or Back), within 10
+  minutes, and shows a message that isn't a refusal; a confirmation number
+  in it must be a new one. A "Shipment NOT saved" message says nothing was
+  recorded, and isn't added to the history below. If the message shows no
+  confirmation number the extension can read, the shipment still counts
+  (history, same inmate) but isn't recorded in IBP, and the status line
+  says so.
 - **Sent from this tab:** a table to the right of the form (below it in a
   narrow window) lists the shipments the portal confirmed from this tab,
   newest first (the last 10, with the session's count): time, inmate and

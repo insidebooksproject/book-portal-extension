@@ -148,12 +148,18 @@ function legacyLabelResult(requestId, inmate) {
   return { ok: true, tdcj: String(inmate.id).padStart(8, "0"), name };
 }
 
+// Whether the portal's message after a submit says the shipment was refused
+// (the mock's "Shipment NOT saved: …"; the real portal's wording is unknown).
+function shipmentRefused(text) {
+  return /not saved|error|fail|invalid|unable/i.test(String(text ?? ""));
+}
+
 // The confirmation number in the portal's message after a submit
 // ("Submission successful.  Confirmation #: 123"), or null if the message
-// isn't a success (e.g. "Shipment NOT saved: …").
+// is a refusal or shows no number.
 function confirmationNumber(text) {
   const t = String(text ?? "");
-  if (/not saved|error|fail/i.test(t) || !/success/i.test(t)) return null;
+  if (shipmentRefused(t)) return null;
   const m = t.match(/Confirmation\s*(?:#|No\.?|Number)?\s*:?\s*([A-Za-z0-9-]{1,32})\b/i);
   return m ? m[1] : null;
 }
@@ -165,5 +171,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, confirmationNumber, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, confirmationNumber, shipmentRefused, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }
