@@ -158,30 +158,7 @@ does nothing if `#bookTitle` etc. are missing).
 ## Mock portal
 
 `mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
-pages, for demos and the e2e test. It has the same form structure and element
-IDs the extension relies on, and the shipment page copies the real page's
-layout and styles (sizes, spacing, fonts, colours; measured 2026-11-11), so the
-extension lays out the same on both. If the real portal's page changes, update
-the mock to match. It has none of TDCJ's branding (a striped MOCK banner the
-height of TDCJ's header instead) and made-up inmates only (any TDCJ # up to 8
-digits returns a generated fake inmate; `00000000` shows the "not found"
-dialog). Shipments are kept in memory (max 200); **Reset demo** clears them and
-a restart wipes them.
-
-On the mock, the extension sends its IBP server calls to the mock's own `/api`,
-which stands in for the server:
-
-- `/api/books`: a few canned merges, one per confidence level (e.g.
-  `9780451524935` is low); other ISBNs are asked of Open Library, the only
-  thing that leaves the mock.
-- `/api/books/upc`: `07014203450851499` is known, `07014203450812` has an
-  ISBN but no book, `000000000000` answers a 500, others are not found until
-  saved by a PUT (reset with the demo).
-- Old labels: IDs up to 270049 are found, except those ending in 000; ...999
-  is federal and ...998 tossed.
-- `portal-registrations`: kept in memory, reset with the demo.
-
-The extension runs on the real portal, `localhost` and `bookportal.jstarr.me`.
+pages, for demos and the e2e test:
 
 - Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
 - Hosted (public, no login): <https://bookportal.jstarr.me/BookPortal/protected/dashboard.action>,
@@ -189,6 +166,30 @@ The extension runs on the real portal, `localhost` and `bookportal.jstarr.me`.
   `/opt/mediaserver/bookportal/app`. `deploy/deploy.sh` deploys the pushed
   `main` (refuses uncommitted or unpushed work). The SWAG proxy-conf and
   compose service live in the beelink's mediaserver repo.
+
+It has the same form structure and element IDs the extension relies on, and
+the shipment page copies the real page's layout and styles (sizes, spacing,
+fonts, colours; measured 2026-11-11), so the extension lays out the same on
+both. If the real portal's page changes, update the mock to match. It has none
+of TDCJ's branding (a striped MOCK banner the height of TDCJ's header instead)
+and made-up inmates only (any TDCJ # up to 8 digits returns a generated fake
+inmate; `00000000` shows the "not found" dialog). Shipments are kept in memory
+(max 200); **Reset demo** clears them and a restart wipes them.
+
+Besides the real portal, the extension runs on `localhost` and
+`bookportal.jstarr.me`, and there it sends its IBP server calls to the mock's
+own `/api` instead:
+
+- `/api/books`: a few canned merges, one per confidence level (e.g.
+  `9780451524935` is low); other ISBNs are asked of Open Library, the only
+  thing that leaves the mock.
+- `/api/books/upc`: `07014203450851499` is known, `07014203450812` has an
+  ISBN but no book, `000000000000` answers a 500, others are not found until
+  saved by a PUT (reset with the demo).
+- `/api/inmates/by-request` (old labels): IDs up to 270049 are found, except
+  those ending in 000; ...999 is federal and ...998 tossed.
+- `/api/requests/<code>/portal-registrations`: kept in memory, reset with the
+  demo.
 
 ## Release
 
