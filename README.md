@@ -1,6 +1,6 @@
-# ibp-book-portal-extension
+# book-portal-extension
 
-Firefox extension for the TDCJ Book Portal's **Add New Shipment** form
+IBP Book Portal Scanner, a Firefox extension for the TDCJ Book Portal's **Add New Shipment** form
 (`bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action`).
 A volunteer scans a book's ISBN and the IBP package label (or types the
 ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
@@ -30,7 +30,7 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   says so. A bare UPC (no add-on) is never saved, since it would give every
   title at that price one ISBN, nor is a title typed by hand; Clear, another
   UPC scan or a failed ISBN lookup forget the pending UPC.
-- **Package label** (`TEX-<inmate id>-<index>` Code128, printed by ibp-backend)
+- **Package label** (`TEX-<inmate id>-<index>` Code128, printed by the IBP backend)
   or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
   (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
 - **Old package labels** (printed before the 2026-11-02 cutover) encode only
@@ -112,12 +112,15 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 
 ## Install
 
-Firefox 140 or newer (Firefox for Android 142 or newer); the kiosk Chromebook
-runs Firefox ESR 140 (see `ibp-book-portal-kiosk`). Signed, self-hosted builds
+Firefox 140 or newer (Firefox for Android 142 or newer). Signed, self-hosted builds
 (unlisted on addons.mozilla.org):
 
-- **Install:** open <https://bookportal.jstarr.me/firefox/latest.xpi> in
-  Firefox and click **Add**. It updates itself from
+- **Install:** the station image (`insidebooksproject/kiosk`, Debian's
+  firefox-esr) force-installs
+  <https://bookportal.jstarr.me/firefox/latest.xpi> by Firefox policy
+  (add-on ID `book-portal-scanner@ibp.jstarr.me`). The old Chromebook kiosk
+  (archived `jonkensta/ibp-book-portal-kiosk`) runs Firefox ESR 140. On any
+  other Firefox, open that link and click **Add**. It updates itself from
   `https://bookportal.jstarr.me/firefox/updates.json` (the manifest's gecko
   `update_url`).
 - **Release:** bump `version` in `manifest.json` (commit it), then run
@@ -132,8 +135,8 @@ runs Firefox ESR 140 (see `ibp-book-portal-kiosk`). Signed, self-hosted builds
 - If the scan box doesn't appear, open the extension's options: if site access
   is off it shows a **Grant access** button.
 
-No API keys are needed: lookups go through the IBP server (see ibp-backend's
-`[books]` config). **Extension options → Test book lookup** checks that this
+No API keys are needed: lookups go through the IBP server (see the `[books]`
+section of the backend's `sample.conf`). **Extension options → Test book lookup** checks that this
 computer can reach it. **IBP server** in the options overrides
 `http://ibp-server.local` for this browser only, e.g. with the Pi's tailnet
 address `http://100.119.68.125` to test off the LAN (saving asks for access to
@@ -176,7 +179,8 @@ If the real portal's page changes, update the mock to match.
 `npm test` runs the ISBN/UPC/TDCJ parsing tests. `npm install && npm run e2e`
 starts the mock portal and drives the extension (installed as a temporary
 add-on) through a whole shipment in headless Firefox (needs `/usr/bin/firefox`
-or `$FIREFOX`). To test on the kiosk's Firefox ESR 140, download one with
+or `$FIREFOX`). To test on Firefox ESR 140 (the minimum, as on the old Chromebook
+kiosk), download one with
 `npx @puppeteer/browsers install firefox@esr_140.17.0esr --path <dir>` and
 point `FIREFOX` at the `firefox` binary it prints. After editing, press
 **Reload** on the extension's card in `about:debugging#/runtime/this-firefox`
