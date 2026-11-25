@@ -42,9 +42,7 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   so the computer must be on the IBP LAN) for that request's inmate and fills
   in the TDCJ #. Federal or tossed requests, unknown IDs, or no server give an
   error asking for the TDCJ # by hand. A number typed with leading zeros
-  (`00268213`) is always a TDCJ #. On the mock portal, the mock's own `/api`
-  stands in for the server (IDs ending in 000 are not found, 999 federal, 998
-  tossed).
+  (`00268213`) is always a TDCJ #.
 - **Same inmate for the next book:** volunteers usually register several
   books for one inmate in a row, so after a submit the TDCJ # stays filled
   in and the status line says who it is and how many books so far; the next
@@ -112,82 +110,93 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
 
 ## Install
 
-Firefox 140 or newer (Firefox for Android 142 or newer). Signed, self-hosted builds
-(unlisted on addons.mozilla.org):
+Firefox 140 or newer (Firefox for Android 142 or newer). Builds are signed as
+unlisted add-ons on addons.mozilla.org and served from
+<https://bookportal.jstarr.me/firefox/>.
 
-- **Install:** the station image (`insidebooksproject/kiosk`, Debian's
-  firefox-esr) force-installs
-  <https://bookportal.jstarr.me/firefox/latest.xpi> by Firefox policy
-  (add-on ID `book-portal-scanner@ibp.jstarr.me`). The old Chromebook kiosk
-  (archived `jonkensta/ibp-book-portal-kiosk`) runs Firefox ESR 140. On any
-  other Firefox, open that link and click **Add**. It updates itself from
-  `https://bookportal.jstarr.me/firefox/updates.json` (the manifest's gecko
-  `update_url`).
-- **Release:** bump `version` in `manifest.json` (commit it), then run
-  `deploy/sign-firefox.sh`. It stages the files, signs them as
-  an unlisted add-on on addons.mozilla.org (AMO API keys: Bitwarden item
-  `Mozilla`), keeps the signed files in `web-ext-artifacts/firefox/`
-  (gitignored), regenerates `updates.json`, and
-  rsyncs that folder to `jstarr-beelink:/opt/mediaserver/bookportal/firefox/`,
-  which the mock container serves at `/firefox/`. No redeploy needed.
-- **Try unsigned, for development:** `about:debugging#/runtime/this-firefox`
-  → **Load Temporary Add-on…** → `manifest.json` (gone when Firefox restarts).
+- The station image (`insidebooksproject/kiosk`, Debian's firefox-esr)
+  force-installs <https://bookportal.jstarr.me/firefox/latest.xpi> by Firefox
+  policy (add-on ID `book-portal-scanner@ibp.jstarr.me`). The old Chromebook
+  kiosk (archived `jonkensta/ibp-book-portal-kiosk`) runs Firefox ESR 140.
+- On any other Firefox, open that link and click **Add**.
+- It updates itself from `https://bookportal.jstarr.me/firefox/updates.json`
+  (the manifest's gecko `update_url`).
 - If the scan box doesn't appear, open the extension's options: if site access
   is off it shows a **Grant access** button.
 
 No API keys are needed: lookups go through the IBP server (see the `[books]`
-section of the backend's `sample.conf`). **Extension options → Test book lookup** checks that this
-computer can reach it. **IBP server** in the options overrides
-`http://ibp-server.local` for this browser only, e.g. with the Pi's tailnet
-address `http://100.119.68.125` to test off the LAN (saving asks for access to
-that address; the manifest's `optional_host_permissions` allow any). Versions
-before 0.5 kept keys in the browser (built-in `keys.json`, the options page or
-browser policy); 0.5 deletes the ones saved in options, and any policy keys can
-be removed.
-
-`npx web-ext lint --self-hosted` checks the package.
-
-## Mock portal
-
-`mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
-pages, for demos and testing. It has the same form structure and element IDs
-the extension relies on, and the shipment page copies the real page's layout
-and styles (sizes, spacing, fonts, colours; measured 2026-11-11), so the
-extension lays out the same on both. It has none of TDCJ's branding (a
-striped MOCK banner the height of TDCJ's header instead), made-up inmates only
-(any TDCJ # up to 8 digits returns a generated fake inmate; `00000000` shows
-the "not found" dialog), a stand-in `/api/books` (a few canned merges, one per
-confidence level, e.g. `9780451524935` is low; other ISBNs come from Open
-Library), a stand-in `/api/books/upc` (`07014203450851499` is known,
-`07014203450812` has an ISBN but no book, `000000000000` answers a 500, others are not found until saved by
-a PUT; reset with the demo), and in-memory shipments (max 200; **Reset demo**
-clears them; a restart wipes them). Only ISBNs the mock doesn't know leave
-it (to Open Library).
-
-- Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
-- Hosted (public, no login): <https://bookportal.jstarr.me/BookPortal/protected/dashboard.action>,
-  a container on jstarr-beelink built from a clone of this repo at
-  `/opt/mediaserver/bookportal/app`. `deploy/deploy.sh` deploys the pushed
-  `main` (refuses unpushed work). The SWAG proxy-conf and compose service
-  live in the beelink's mediaserver repo.
-
-The extension runs on the real portal, `localhost`, and `bookportal.jstarr.me`.
-If the real portal's page changes, update the mock to match.
+section of the backend's `sample.conf`). **Extension options → Test book
+lookup** checks that this computer can reach it. **IBP server** in the options
+overrides `http://ibp-server.local` for this browser only, e.g. with the Pi's
+tailnet address `http://100.119.68.125` to test off the LAN (saving asks for
+access to that address; the manifest's `optional_host_permissions` allow any).
+Keys from before 0.5 are unused: the extension deletes any saved in its
+options, and any set by browser policy can be removed.
 
 ## Development
 
-`npm test` runs the ISBN/UPC/TDCJ parsing tests. `npm install && npm run e2e`
-starts the mock portal and drives the extension (installed as a temporary
-add-on) through a whole shipment in headless Firefox (needs `/usr/bin/firefox`
-or `$FIREFOX`). To test on Firefox ESR 140 (the minimum, as on the old Chromebook
-kiosk), download one with
+`npm test` runs the `scan.js` tests (ISBN/UPC/TDCJ parsing, confirmation
+numbers). `npm install && npm run e2e` starts the mock portal and drives the
+extension (installed as a temporary add-on) through a whole shipment in
+headless Firefox (needs `/usr/bin/firefox` or `$FIREFOX`). To test on Firefox
+ESR 140 (the minimum, as on the old Chromebook kiosk), download one with
 `npx @puppeteer/browsers install firefox@esr_140.17.0esr --path <dir>` and
-point `FIREFOX` at the `firefox` binary it prints. After editing, press
-**Reload** on the extension's card in `about:debugging#/runtime/this-firefox`
-and reload the portal page.
+point `FIREFOX` at the `firefox` binary it prints. `npx web-ext lint
+--self-hosted` checks the package.
+
+To try it unsigned: `about:debugging#/runtime/this-firefox` → **Load
+Temporary Add-on…** → `manifest.json` (gone when Firefox restarts). After
+editing, press **Reload** on its card there and reload the portal page.
 
 The portal's form logic is in its `shipmentEntry.js`: Search Inmate POSTs
 `searchType`/`searchValue` to `searchInmate` and opens `#dialog_inmate_detail`;
 Submit copies the fields into hidden inputs and posts `submitShipmentEntry.action`.
 If the portal changes those element IDs, `content.js` stops working (it quietly
 does nothing if `#bookTitle` etc. are missing).
+
+## Mock portal
+
+`mock-portal/` is a stand-in for the Book Portal's dashboard and shipment
+pages, for demos and the e2e test. It has the same form structure and element
+IDs the extension relies on, and the shipment page copies the real page's
+layout and styles (sizes, spacing, fonts, colours; measured 2026-11-11), so the
+extension lays out the same on both. If the real portal's page changes, update
+the mock to match. It has none of TDCJ's branding (a striped MOCK banner the
+height of TDCJ's header instead) and made-up inmates only (any TDCJ # up to 8
+digits returns a generated fake inmate; `00000000` shows the "not found"
+dialog). Shipments are kept in memory (max 200); **Reset demo** clears them and
+a restart wipes them.
+
+On the mock, the extension sends its IBP server calls to the mock's own `/api`,
+which stands in for the server:
+
+- `/api/books`: a few canned merges, one per confidence level (e.g.
+  `9780451524935` is low); other ISBNs are asked of Open Library, the only
+  thing that leaves the mock.
+- `/api/books/upc`: `07014203450851499` is known, `07014203450812` has an
+  ISBN but no book, `000000000000` answers a 500, others are not found until
+  saved by a PUT (reset with the demo).
+- Old labels: IDs up to 270049 are found, except those ending in 000; ...999
+  is federal and ...998 tossed.
+- `portal-registrations`: kept in memory, reset with the demo.
+
+The extension runs on the real portal, `localhost` and `bookportal.jstarr.me`.
+
+- Local: `npm run mock` → <http://localhost:8137/BookPortal/protected/dashboard.action>
+- Hosted (public, no login): <https://bookportal.jstarr.me/BookPortal/protected/dashboard.action>,
+  a container on jstarr-beelink built from a clone of this repo at
+  `/opt/mediaserver/bookportal/app`. `deploy/deploy.sh` deploys the pushed
+  `main` (refuses uncommitted or unpushed work). The SWAG proxy-conf and
+  compose service live in the beelink's mediaserver repo.
+
+## Release
+
+Bump `version` in `manifest.json` and commit it, then run
+`deploy/sign-firefox.sh` (needs `jq`, `rsync`, SSH to jstarr-beelink and an
+unlocked Bitwarden vault for the AMO API keys, item `Mozilla`). It stages the
+extension files, signs them as an unlisted add-on on addons.mozilla.org (AMO
+refuses a version twice), keeps `ibp-book-portal-scanner-<version>.xpi`,
+`latest.xpi` and a regenerated `updates.json` in `web-ext-artifacts/firefox/`
+(gitignored), and rsyncs that folder to
+`jstarr-beelink:/opt/mediaserver/bookportal/firefox/`, which the mock container
+serves at `/firefox/`. No redeploy needed.
