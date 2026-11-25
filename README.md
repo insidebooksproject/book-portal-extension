@@ -1,17 +1,18 @@
 # book-portal-extension
 
-IBP Book Portal Scanner, a Firefox extension for the TDCJ Book Portal's **Add New Shipment** form
+IBP Book Portal Scanner, a Firefox extension for the TDCJ Book Portal's
+**Add New Shipment** form
 (`bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action`).
-A volunteer scans a book's ISBN and the IBP package label (or types the
-ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either order:
+A volunteer scans a book's ISBN and the IBP package label with a USB barcode
+scanner (or types the ISBN / TDCJ # and presses Enter), in either order:
 
 - **ISBN** → title and author from the IBP server
   (`http://ibp-server.local/api/books/<isbn>`), which asks ISBNdb, Open
   Library, Google Books and the Library of Congress and has Claude merge their
   answers; the API keys live only on the server. A low-confidence merge says
   so in the status line, and the warning stays there while the inmate dialog
-  is open. If the server can't be reached, Open Library is asked
-  directly. Both fields stay editable; fix odd titles before submitting.
+  is open. If the server can't be reached, Open Library is asked directly.
+  Both fields stay editable; fix odd titles before submitting.
 - **UPC** (some mass-market paperbacks have only a retail UPC, often with a
   2- or 5-digit add-on, on the cover) → the IBP server
   (`GET /api/books/upc/<upc+add-on>`) looks it up in the UPCs volunteers
@@ -19,94 +20,94 @@ ISBN / TDCJ number and presses Enter) with a USB barcode scanner, in either orde
   the title and author fill in as for an ISBN. Only the exact code is
   matched: the 12-digit UPC identifies just the publisher and price point,
   and the add-on tells its titles apart. If the server doesn't know the UPC
-  (or can't be reached), it asks for the ISBN barcode inside the front cover
-  if the book has one, or the ISBN / title and author typed in. If the server
-  knows the UPC's ISBN but has no title for it, it says so and asks for the
-  title and author by hand.
+  (or can't be reached), the status line asks for the ISBN barcode inside the
+  front cover, or the ISBN or title and author typed in; if it knows the
+  UPC's ISBN but has no title for it, it asks for the title and author.
   **Saving:** when an unknown UPC *with an add-on* is followed by an ISBN
-  scan (or typed ISBN) that looks up, the extension saves it on the server
+  (scanned or typed) that looks up, the extension saves it on the server
   (`PUT /api/books/upc/<code>`, in the background; a failure is only logged
-  to the console), so the next copy's UPC scan finds it, and the status line
-  says so. A bare UPC (no add-on) is never saved, since it would give every
-  title at that price one ISBN, nor is a title typed by hand; Clear, another
-  UPC scan or a failed ISBN lookup forget the pending UPC.
-- **Package label** (`TEX-<inmate id>-<index>` Code128, printed by the IBP backend)
-  or a bare **TDCJ #** → zero-padded to 8 digits and put in the TDCJ # field
-  (SID is cleared). `FED-…` labels are rejected; the portal is TDCJ only.
+  to the console), so the next copy's UPC scan finds it; the status line
+  says so at the UPC scan. A bare UPC (no add-on) is never saved, since it
+  would give every title at that price one ISBN, nor is a title typed by
+  hand; Clear, another UPC scan or a failed ISBN lookup forget the pending UPC.
+- **Buttons** on a row under the scan box, for titles with no ISBN, count as
+  the book scan: **Resource Guide** → title "Resource Guide", author "Inside
+  Books Project"; **Self-Care Zine** → title "Self-Care on the Inside",
+  author "Everett Redente" (the Sylvia Rivera Law Project's 2017 zine).
+  They are listed in `PRESETS` in `content.js`.
+- **Package label** (`TEX-<inmate id>-<index>` Code128, printed by the IBP
+  backend) or a bare **TDCJ #** → zero-padded to 8 digits and put in the
+  TDCJ # field (SID is cleared). `FED-…` labels are rejected; the portal is
+  TDCJ only.
 - **Old package labels** (printed before the 2026-11-02 cutover) encode only
   the legacy request ID (1–270049), which looks like a TDCJ #. A bare number
   is taken as an old label when it arrives as a scanner burst, or when it's
   typed and in 264807–270049 (the IDs on packages from the six months before
   the cutover; no TDCJ inmate numbered in that range had a package then). The
-  extension asks the IBP server (`http://ibp-server.local/api/inmates/by-request/<id>`,
-  so the computer must be on the IBP LAN) for that request's inmate and fills
-  in the TDCJ #. Federal or tossed requests, unknown IDs, or no server give an
-  error asking for the TDCJ # by hand. A number typed with leading zeros
-  (`00268213`) is always a TDCJ #.
+  extension asks the IBP server
+  (`http://ibp-server.local/api/inmates/by-request/<id>`; there is no
+  fallback) for that request's inmate and fills in the TDCJ #. Federal or
+  tossed requests, unknown IDs, or no server give an error asking for the
+  TDCJ # by hand. A number typed with leading zeros (`00268213`) is always a
+  TDCJ #.
+
+With both in, the extension presses the portal's **Search Inmate**. The
+dialog covers the form, so the extension adds the title and author (and any
+title warning) under the inmate's details. The volunteer checks the inmate
+and the book and clicks **Submit Shipment for Inmate** themselves: the
+extension never submits.
+
 - **Same inmate for the next book:** volunteers usually register several
   books for one inmate in a row, so after a submit the TDCJ # stays filled
   in and the status line says who it is and how many books so far; the next
-  book scan searches that inmate again, and the inmate dialog shows a
-  warning that it's the same inmate as the last book. Scanning the next
-  package's label (or a TDCJ #), Clear, or editing the TDCJ # ends it, and a
-  plain reload doesn't bring it back. It's kept in the tab's
-  `sessionStorage` across the reload after each submit (cleared when the tab
-  closes).
+  book scan searches that inmate again, and the inmate dialog warns that
+  it's the same inmate as the last book. Scanning the next package's label
+  (or a TDCJ #), Clear, or editing the TDCJ # ends it, and a plain reload
+  doesn't bring it back. It's kept in the tab's `sessionStorage` (cleared
+  when the tab closes) across the reload after each submit.
+- **Saved:** a submit counts as saved if the page after it came by
+  navigation (not a reload or Back), within 10 minutes, and shows a message
+  that isn't a refusal; a confirmation number in it must be a new one. After
+  a "Shipment NOT saved" message the status line says nothing was recorded.
 - **Recorded in IBP:** when the inmate came from a `TEX-…` package label
-  and the portal confirms the shipment, the extension tells the IBP server
+  (the carried-over inmate keeps it) and the shipment is saved, the
+  extension tells the IBP server
   (`POST /api/requests/<code>/portal-registrations`: ISBN, title and author
   as submitted, TDCJ #, and the portal's confirmation number). The server
   marks that package's matching book registered (one the packing station
   recorded), or records the book already registered, so the package page
-  and shippy's check see it. The carried-over inmate keeps the package. The
-  status line says whether it was recorded. If the server can't be reached,
-  the report is kept in the extension's local storage and sent with the
-  next one; the same confirmation number again is harmless. A typed TDCJ #
-  or an old numeric label records nothing. A submit counts as saved if the
-  page after it came by navigation (not a reload or Back), within 10
-  minutes, and shows a message that isn't a refusal; a confirmation number
-  in it must be a new one. A "Shipment NOT saved" message says nothing was
-  recorded, and isn't added to the history below. If the message shows no
-  confirmation number the extension can read, the shipment still counts
-  (history, same inmate) but isn't recorded in IBP, and the status line
-  says so.
+  and shippy's check see it. The status line says whether it was recorded.
+  If the server can't be reached or fails, the report is kept in the
+  extension's local storage and retried with the next one (resending the
+  same confirmation number is harmless); a refusal is shown and dropped. A
+  typed TDCJ # or an old numeric label records nothing, and so does a saved
+  message with no confirmation number the extension can read (the status
+  line says so).
 - **Sent from this tab:** a table to the right of the form (below it in a
-  narrow window) lists the shipments the portal confirmed from this tab,
-  newest first (the last 10, with the session's count): time, inmate and
-  TDCJ #, title. Rows for the TDCJ # in the form are highlighted. If the book
-  in the form already went to that TDCJ # this session, the inmate dialog
-  shows a red warning (the portal can't undo a shipment). Kept in the tab's
-  `sessionStorage` (cleared when the tab closes), like the carry-over.
-- Buttons (on a row under the scan box) for titles with no ISBN, which
-  count as the book scan:
-  **Resource Guide** → title "Resource Guide", author "Inside Books
-  Project"; **Self-Care Zine** → title "Self-Care on the Inside", author
-  "Everett Redente" (the Sylvia Rivera Law Project's 2017 zine). They are
-  listed in `PRESETS` in `content.js`.
-- Vendor is always **Inside Book Project** and Date Ordered always today,
-  and both rows are hidden (the portal still reads the fields). If the
+  narrow window) lists the saved shipments from this tab, newest first (the
+  last 10, with the session's count): time, inmate and TDCJ #, title. Rows
+  for the TDCJ # in the form are highlighted. If the book in the form
+  already went to that TDCJ # this session, the inmate dialog shows a red
+  warning (the portal can't undo a shipment). Kept in the tab's
+  `sessionStorage`, like the carry-over.
+- **Vendor** is always **Inside Book Project** and **Date Ordered** always
+  today, and both rows are hidden (the portal still reads the fields). If the
   portal's vendor list ever loses Inside Book Project, Vendor shows again so
   it can be picked by hand, and a red warning in the scan panel says so.
-- **Layout:** the scan box sits above the form, as wide as its rows, and the
-  extension hides the portal's SID # row, the "-OR-" row, the "Search
-  Inmate" heading and hint, and the required-field instructions and moves
-  Logout beside the heading. The rows show as Title, Author, TDCJ #, then
-  Search Inmate (a display-only reorder; the extension makes Tab follow it,
-  see Keyboard), so the whole form and Search Inmate fit on a laptop screen
-  without scrolling. IBP doesn't use SID numbers; the confirm dialog hides
-  its SID line too.
+- **Layout:** the scan box sits above the form, as wide as its rows. IBP
+  doesn't use SID numbers, so the extension hides the SID # row (and the
+  inmate dialog's SID line), the "-OR-" row, the "Search Inmate" heading and
+  hint, and the required-field instructions, and moves Logout beside the
+  heading. The rows show as Title, Author, TDCJ #, then Search Inmate (a
+  display-only reorder), so the whole form fits on a laptop screen without
+  scrolling.
 - **Keyboard:** Tab and Shift+Tab go scan box → Title → Author → TDCJ # →
   Search Inmate and around (the order they're shown; the panel's buttons
-  are skipped), Esc goes back to the scan box (in the
-  inmate dialog it's Cancel, which also returns there), and Enter in Title,
-  Author or TDCJ # after a hand edit carries on: it searches if the book and
-  inmate are in, or goes back to the scan box for what's missing. A short
-  TDCJ # typed there gets its leading zeros.
-- With both in, it presses the portal's **Search Inmate**. The volunteer
-  checks the name and unit in the dialog, and the book: the dialog covers
-  the form, so the extension adds the title and author (and any title
-  warning) under the inmate's details, and clicks **Submit Shipment for
-  Inmate** themselves. The extension never submits.
+  are skipped). Esc goes back to the scan box (in the inmate dialog it's
+  Cancel, which also returns there). Enter in Title, Author or TDCJ # after
+  a hand edit carries on: it searches if the book and inmate are in, or goes
+  back to the scan box for what's missing. A short TDCJ # typed there gets
+  its leading zeros.
 
 ## Install
 
