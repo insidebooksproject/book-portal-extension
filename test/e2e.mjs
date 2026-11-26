@@ -2,7 +2,7 @@
 // headless Firefox (over WebDriver BiDi). Needs a Firefox binary; the test
 // ISBNs are canned in the mock's /api/books, so no network is needed.
 //   npm install && npm run e2e      (FIREFOX=/path/to/firefox to override)
-// Firefox ESR 140, as on the kiosk, can be downloaded with
+// Firefox ESR 140 (the minimum, as on the old Chromebook kiosk) can be downloaded with
 //   npx @puppeteer/browsers install firefox@esr_140.17.0esr
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
