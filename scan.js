@@ -68,7 +68,7 @@ const LEGACY_RECENT_MIN = 264807;
 // {kind: "invalid", reason}.
 function classifyScan(raw, { scanned = false } = {}) {
   // IBP package label barcode: JURISDICTION-INMATEID-INDEX, e.g. TEX-1234567-2
-  // (ibp-backend/ibp/labels.py).
+  // (backend/ibp/labels.py).
   const pkg = String(raw).trim().toUpperCase().match(/^([A-Z]{3})-(\d{1,8})-(\d+)$/);
   if (pkg) {
     if (pkg[1] !== "TEX") {
