@@ -20,7 +20,8 @@ const REPORT_MAX_DETAIL = 300;
 const SECRET = "<secret>";
 const SECRET_PATTERNS = [
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${SECRET}`],
-  [/\b(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?)?token|secret|password|passwd|authorization|signature)(\s*["']?\s*[:=]\s*["']?)[^\s"'&,;)}\]]+/gi,
+  // A quoted value is taken whole (password: "several words").
+  [/\b(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?)?token|secret|password|passwd|authorization|signature)(\s*["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&,;)}\]]+)/gi,
     `$1$2${SECRET}`],
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|tskey-[\w-]{10,}|EZ[AT]K\w{20,}|xox[abpr]-[\w-]{10,})/g,
     SECRET],
@@ -42,9 +43,37 @@ function pagePath(url) {
   }
 }
 
+// Text with any unpaired surrogate replaced by U+FFFD: JSON.stringify writes
+// one as a \udXXX escape, which the server's strict parser refuses (422),
+// losing the whole report.
+function wellFormed(text) {
+  return String(text).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD");
+}
+
+// Text cut to at most max UTF-16 units (the ellipsis included), never
+// inside a surrogate pair (an emoji).
 function clip(text, max) {
   const s = String(text);
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  if (s.length <= max) return s;
+  let end = max - 1;
+  const code = s.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end--;
+  return `${s.slice(0, end)}…`;
+}
+
+// Text for a report: secrets out, cut to max, well-formed.
+const safeText = (text, max) => wellFormed(clip(redactSecrets(text), max));
+
+// data for a report: every string in it, however deep in lists and
+// objects, as safeText (REPORT_MAX_DETAIL); nesting past a few levels and
+// long lists are cut.
+function safeData(value, depth = 0) {
+  if (typeof value === "string") return safeText(value, REPORT_MAX_DETAIL);
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= 4) return null;
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => safeData(v, depth + 1));
+  return Object.fromEntries(Object.entries(value).slice(0, 50).map(([k, v]) =>
+    [wellFormed(clip(k, 64)), safeData(v, depth + 1)]));
 }
 
 // The stack of an error (or whatever was thrown), for `exc`: the error's
@@ -62,17 +91,18 @@ function errorStack(err) {
 // One event for POST /api/client-errors: the shared fields without ts and
 // host (the server adds those). fields: {level, logger, msg, exc, data};
 // pageUrl, if any, becomes data.url as a path only. Secrets are taken out
-// of the text (msg, exc and data's text fields), and long text is cut, data's
-// text fields to REPORT_MAX_DETAIL; if the body still doesn't fit under the
-// server's limit, the stack and then the data are left out.
+// of every string (msg, exc, and any in data, however deep), long text is
+// cut (data's strings to REPORT_MAX_DETAIL) and never mid-character; if the
+// body still doesn't fit under the server's limit, the stack and then the
+// data are left out.
 function buildReport({ level = "ERROR", logger = null, msg, exc = null, data = null }, { version, pageUrl } = {}) {
-  const ev = { level, app: REPORT_APP, version: version ?? null, logger, msg: clip(redactSecrets(msg ?? ""), REPORT_MAX_MSG) };
-  if (exc) ev.exc = clip(redactSecrets(exc), REPORT_MAX_EXC);
+  const ev = {
+    level, app: REPORT_APP, version: version ?? null, logger: logger === null ? null : safeText(logger, 200),
+    msg: safeText(msg ?? "", REPORT_MAX_MSG),
+  };
+  if (exc) ev.exc = safeText(exc, REPORT_MAX_EXC);
   const url = pageUrl ? pagePath(pageUrl) : null;
-  const extra = data && typeof data === "object" && !Array.isArray(data)
-    ? Object.fromEntries(Object.entries(data).map(([k, v]) =>
-      [k, typeof v === "string" ? clip(redactSecrets(v), REPORT_MAX_DETAIL) : v]))
-    : {};
+  const extra = data && typeof data === "object" && !Array.isArray(data) ? safeData(data) : {};
   if (url || Object.keys(extra).length) ev.data = { ...extra, ...(url ? { url } : {}) };
   const size = (o) => new TextEncoder().encode(JSON.stringify(o)).length;
   if (size(ev) > REPORT_MAX_BYTES) delete ev.exc;
@@ -142,5 +172,5 @@ function reportingGuard(report) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL };
+  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG };
 }
