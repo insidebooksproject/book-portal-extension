@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
+const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, credentialKey, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
 
 const size = (o) => Buffer.byteLength(JSON.stringify(o));
 
@@ -146,4 +146,43 @@ test("buildReport never cuts a character in two, so the body stays valid JSON fo
   assert.equal(ev.data.detail, `${"d".repeat(REPORT_MAX_DETAIL - 2)}…`);
   assert.equal(ev.data.list[0], `${"l".repeat(REPORT_MAX_DETAIL - 2)}…`);
   assert.equal(ev.data.odd, "lone \uFFFD here");
+});
+
+test("buildReport replaces whole any value under a field named for a credential", () => {
+  const ev = buildReport({
+    msg: "m",
+    data: {
+      password: "hunter2",
+      nested: { client_secret: "s", "x-api-key": 1234, accessToken: ["a", "b"] },
+      list: [{ auth: { user: "u" } }],
+      sessionId: "abc",
+      author: "Fyodor Dostoyevsky",
+      operation: "api.requests.portal-registrations.post",
+    },
+  }, { version: "1" });
+  assert.deepEqual(ev.data, {
+    password: "<secret>",
+    nested: { client_secret: "<secret>", "x-api-key": "<secret>", accessToken: "<secret>" },
+    list: [{ auth: "<secret>" }],
+    sessionId: "<secret>",
+    author: "Fyodor Dostoyevsky",
+    operation: "api.requests.portal-registrations.post",
+  });
+  assert.ok(credentialKey("api_key") && credentialKey("apiKey") && !credentialKey("authorName") && !credentialKey("status"));
+});
+
+test("redactSecrets takes a quoted value with escaped quotes whole, also inside JSON text", () => {
+  assert.equal(redactSecrets('password: "a\\"b c" tail'), "password: <secret> tail");
+  assert.equal(redactSecrets(JSON.stringify({ detail: { password: 'a"b c' } })), '{"detail":{"password":<secret>}}');
+  assert.equal(redactSecrets(JSON.stringify(JSON.stringify({ password: 'a"b c d' }))), '"{\\"password\\":<secret>}"');
+});
+
+test("redactSecrets keeps stack frames whole around a secret", () => {
+  // A key at the end of one line can't take the next frame.
+  assert.equal(redactSecrets("Error: missing cookie:\n    at renderRows (moz-extension://x/content.js:1:2)"),
+    "Error: missing cookie:\n    at renderRows (moz-extension://x/content.js:1:2)");
+  // A credential in a frame's URL goes; the path and :line:col stay.
+  assert.equal(redactSecrets("    at f (https://x/app.js?api_key=abc123:10:20)\nf@https://x/a.js?token=zz9:3:4"),
+    "    at f (https://x/app.js?api_key=<secret>:10:20)\nf@https://x/a.js?token=<secret>:3:4");
+  assert.equal(redactSecrets("GET https://hc-ping.com/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"), "GET https://hc-ping.com/<secret>");
 });

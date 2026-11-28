@@ -147,9 +147,11 @@ them; the content script passes its own on with `runtime.sendMessage`.
   and the call's `operation` (`api.books.get`, ...) in `data`, and the
   server's own reason (`detail`) only from a JSON answer, never an HTML
   error page. Anything that looks like a secret (a key, token or password)
-  is replaced in every string of a report (also inside lists in `data`),
-  each string in `data` is cut to 300 characters, and no cut splits a
-  character (the server refuses a broken one).
+  is replaced in every string of a report (also inside lists in `data`), a
+  `data` field named for a credential (`password`, `client_secret`,
+  `x-api-key`, ...) is replaced whole, each string in `data` is cut to 300
+  characters, and no cut splits a character (the server refuses a broken
+  one).
 
 ## Install
 

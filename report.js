@@ -13,15 +13,18 @@ const REPORT_MAX_EXC = 8000;
 const REPORT_MAX_DETAIL = 300;
 
 // Anything that looks like a token, key or password, replaced in every
-// report: an Authorization value, key=/token:/password= values, keys with a
-// known prefix (Anthropic/OpenAI, GitHub, Google, Tailscale, EasyPost,
-// Slack), and any other long run of letters and digits mixed, except a UUID
-// (the moz-extension:// host in a stack).
+// report: an Authorization value, a Healthchecks ping URL's UUID,
+// key=/token:/password= values (a quoted one whole, escaped quotes and all,
+// also inside JSON text; the separator stays on one line, and a bare value
+// stops before a stack frame's :line:col), keys with a known prefix
+// (Anthropic/OpenAI, GitHub, Google, Tailscale, EasyPost, Slack), and any
+// other long run of letters and digits mixed, except a UUID (the
+// moz-extension:// host in a stack).
 const SECRET = "<secret>";
 const SECRET_PATTERNS = [
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${SECRET}`],
-  // A quoted value is taken whole (password: "several words").
-  [/\b(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?)?token|secret|password|passwd|authorization|signature)(\s*["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&,;)}\]]+)/gi,
+  [/\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${SECRET}`],
+  [/((?:hc-ping\.com|\/ping)\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, `$1${SECRET}`],
+  [/(?<![A-Za-z0-9])(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?|session[_-]?)?token|secret|password|passwd|passphrase|authorization|signature|cookie)([ \t]*(?:\\?["'])?[ \t]*[:=][ \t]*)(?:\\"(?:\\\\\\"|[^"\n])*?(?<!\\)\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s"'&,;)}\]#]+?(?=(?::\d+){1,2}(?=[\s)]|$)|[\s"'&,;)}\]#]|$))/gi,
     `$1$2${SECRET}`],
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|tskey-[\w-]{10,}|EZ[AT]K\w{20,}|xox[abpr]-[\w-]{10,})/g,
     SECRET],
@@ -31,6 +34,16 @@ const SECRET_PATTERNS = [
 
 function redactSecrets(text) {
   return SECRET_PATTERNS.reduce((out, [pattern, to]) => out.replace(pattern, to), String(text));
+}
+
+// Whether a data field's name says it holds a credential: one of its words
+// (client_secret, x-api-key, accessToken) is one of these, or "api key".
+// "author" and the like are not.
+const CREDENTIAL_WORDS = new Set(["apikey", "auth", "authorization", "cookie", "cookies", "credential", "credentials",
+  "passphrase", "passwd", "password", "pwd", "secret", "secrets", "session", "signature", "token", "tokens"]);
+function credentialKey(key) {
+  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return words.some((w, i) => CREDENTIAL_WORDS.has(w) || (w === "api" && words[i + 1] === "key"));
 }
 
 // A page URL's path, without the query string or fragment (which can hold
@@ -64,16 +77,17 @@ function clip(text, max) {
 // Text for a report: secrets out, cut to max, well-formed.
 const safeText = (text, max) => wellFormed(clip(redactSecrets(text), max));
 
-// data for a report: every string in it, however deep in lists and
-// objects, as safeText (REPORT_MAX_DETAIL); nesting past a few levels and
-// long lists are cut.
+// data for a report: a value under a field named for a credential
+// (credentialKey) replaced whole, whatever its shape; every other string in
+// it, however deep in lists and objects, as safeText (REPORT_MAX_DETAIL);
+// nesting past a few levels and long lists are cut.
 function safeData(value, depth = 0) {
   if (typeof value === "string") return safeText(value, REPORT_MAX_DETAIL);
   if (value === null || typeof value !== "object") return value;
   if (depth >= 4) return null;
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => safeData(v, depth + 1));
   return Object.fromEntries(Object.entries(value).slice(0, 50).map(([k, v]) =>
-    [wellFormed(clip(k, 64)), safeData(v, depth + 1)]));
+    [wellFormed(clip(k, 64)), credentialKey(k) ? SECRET : safeData(v, depth + 1)]));
 }
 
 // The stack of an error (or whatever was thrown), for `exc`: the error's
@@ -172,5 +186,5 @@ function reportingGuard(report) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG };
+  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, credentialKey, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG };
 }
