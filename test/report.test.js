@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, REPORT_MAX_BYTES } = require("../report.js");
+const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, REPORT_MAX_BYTES, REPORT_MAX_DETAIL } = require("../report.js");
 
 const size = (o) => Buffer.byteLength(JSON.stringify(o));
 
@@ -32,7 +32,8 @@ test("buildReport leaves data out when there is none", () => {
 
 test("buildReport keeps the body under the server's 16 KiB limit", () => {
   const big = "é".repeat(20000);
-  const ev = buildReport({ msg: big, exc: big, data: { blob: big } }, { version: "1", pageUrl: "http://x/p?q=1" });
+  // (A text field in data is cut short anyway; an array isn't.)
+  const ev = buildReport({ msg: big, exc: big, data: { blob: [big] } }, { version: "1", pageUrl: "http://x/p?q=1" });
   assert.ok(size(ev) <= REPORT_MAX_BYTES, `${size(ev)} bytes`);
   assert.ok(ev.msg.length <= 500);
   assert.deepEqual(ev.data, { url: "/p" }); // the oversized data is dropped, the path kept
@@ -97,4 +98,26 @@ test("reportingGuard reports a rejected promise, and detach() an unawaited one",
 test("reportingGuard survives a report function that throws", () => {
   const guard = reportingGuard(() => { throw new Error("report failed"); });
   assert.throws(guard(() => { throw new Error("original"); }), /original/);
+});
+
+test("buildReport takes secrets out and cuts data's text short", () => {
+  const ev = buildReport({
+    msg: "lookup failed: api_key=abc123def456",
+    exc: "Error: Bearer eyJhbGciOiJIUzI1NiJ9.payload\nf@moz-extension://0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/background.js:1:2",
+    data: { detail: `refused ${"x".repeat(1000)}`, status: 409, missing: ["tdcj"], note: "token: s3cr3t" },
+  }, { version: "1" });
+  assert.equal(ev.msg, "lookup failed: api_key=<secret>");
+  assert.equal(ev.exc,
+    "Error: Bearer <secret>\nf@moz-extension://0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/background.js:1:2");
+  assert.ok(ev.data.detail.startsWith("refused ") && ev.data.detail.length <= REPORT_MAX_DETAIL);
+  assert.equal(ev.data.status, 409);
+  assert.deepEqual(ev.data.missing, ["tdcj"]);
+  assert.equal(ev.data.note, "token: <secret>");
+});
+
+test("redactSecrets keeps codes, numbers and words", () => {
+  assert.equal(redactSecrets("TEX-00012345-1 for 01234567, ISBN 9780140449136: The portal shipment is for a different inmate"),
+    "TEX-00012345-1 for 01234567, ISBN 9780140449136: The portal shipment is for a different inmate");
+  assert.equal(redactSecrets("sk-ant-api03-AbCdEfGhIjKlMnOpQrSt and EZAK0123456789abcdef0123456789"), "<secret> and <secret>");
+  assert.equal(redactSecrets("x 3f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a y"), "x <secret> y");
 });

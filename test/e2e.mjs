@@ -435,7 +435,8 @@ for (const r of reports) {
   assert.equal(r.data.url, `/BookPortal/protected/${r === reports[2] ? "submit" : "start"}ShipmentEntry.action`);
   assert.ok(!("host" in r));
 }
-assert.deepEqual(reports[1].data, { package: "TEX-03456789-4", status: 503, detail: "Service unavailable", queued: true,
+assert.deepEqual(reports[1].data, { package: "TEX-03456789-4", status: 503,
+  operation: "api.requests.portal-registrations.post", detail: "Service unavailable", queued: true,
   url: "/BookPortal/protected/startShipmentEntry.action" });
 assert.equal(reports[2].data.refused, true);
 assert.doesNotMatch(JSON.stringify(reports), /DOE|ROE|SMITH/);

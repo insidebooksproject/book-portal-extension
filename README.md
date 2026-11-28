@@ -139,7 +139,11 @@ them; the content script passes its own on with `runtime.sendMessage`.
   minute in all. A report that fails (no server, a server older than the
   endpoint answering 404, over its limits) is dropped silently; reporting
   never throws or reports itself. Messages name no inmate: a package goes by
-  its code in `data.package`.
+  its code in `data.package`. An IBP server failure carries its `status`
+  and the call's `operation` (`api.books.get`, ...) in `data`, and the
+  server's own reason (`detail`) only from a JSON answer, never an HTML
+  error page. Anything that looks like a secret (a key, token or password)
+  is replaced in every report, and `data`'s text is cut to 300 characters.
 
 ## Install
 
