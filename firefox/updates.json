@@ -1,0 +1,33 @@
+{
+  "addons": {
+    "book-portal-scanner@ibp.jstarr.me": {
+      "updates": [
+        {
+          "version": "0.6.0",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.6.0.xpi",
+          "update_hash": "sha256:724900870d6b65e2a1263590f95105d0190e68ae91bc253950030033811368b9"
+        },
+        {
+          "version": "0.6.1",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.6.1.xpi",
+          "update_hash": "sha256:c34526708f8034960f990567855a48f0852e7ffb1788886c280fbb9b88d3f2e0"
+        },
+        {
+          "version": "0.6.2",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.6.2.xpi",
+          "update_hash": "sha256:8c41550414e09a6955e507bf9645d5b43cd1625108a891f5727faafa91acb447"
+        },
+        {
+          "version": "0.6.3",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.6.3.xpi",
+          "update_hash": "sha256:53e83f28af364bfe52c8dc6bfe505a75e0c0f17c4d9f11f7ffad5816dee3fc8c"
+        },
+        {
+          "version": "0.7.0",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.7.0.xpi",
+          "update_hash": "sha256:d9b84fdafaec4423a65edb6b66f637b78311ff627e35a3d387492954dddb07f1"
+        }
+      ]
+    }
+  }
+}
