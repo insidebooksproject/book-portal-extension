@@ -13,6 +13,7 @@ import puppeteer from "puppeteer-core";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.env.E2E_PORT) || 18137;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
+process.on("exit", () => server.kill()); // also when an assertion fails
 await new Promise((r) => setTimeout(r, 800));
 const manifest = JSON.parse(readFileSync(root + "manifest.json", "utf8"));
 const addonId = manifest.browser_specific_settings.gecko.id;
