@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, confirmationNumber, shipmentRefused, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -28,9 +28,9 @@ test("TDCJ numbers are zero-padded to 8 digits", () => {
 });
 
 test("IBP package label gives the TDCJ number", () => {
-  assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567" });
-  assert.deepEqual(classifyScan("TEX-01234567-2"), { kind: "tdcj", tdcj: "01234567" });
-  assert.deepEqual(classifyScan("tex-01234567-12\n"), { kind: "tdcj", tdcj: "01234567" });
+  assert.deepEqual(classifyScan("TEX-1234567-2"), { kind: "tdcj", tdcj: "01234567", code: "TEX-01234567-2" });
+  assert.deepEqual(classifyScan("TEX-01234567-2"), { kind: "tdcj", tdcj: "01234567", code: "TEX-01234567-2" });
+  assert.deepEqual(classifyScan("tex-01234567-012\n"), { kind: "tdcj", tdcj: "01234567", code: "TEX-01234567-12" });
 });
 
 test("federal package labels are rejected", () => {
@@ -77,4 +77,57 @@ test("old label lookups: Texas filled request gives the TDCJ number", () => {
   assert.match(legacyLabelResult(268213, null).reason, /no request 268213/);
   assert.match(legacyLabelResult(268213, { ...tx, jurisdiction: "Federal" }).reason, /TDCJ only/);
   assert.match(legacyLabelResult(268213, { ...tx, action: "Tossed" }).reason, /tossed/);
+});
+
+test("UPCs are recognized, with or without leading 0 and add-on", () => {
+  assert.ok(upcValid("036000291452"));
+  assert.ok(!upcValid("036000291453"));
+  assert.deepEqual(classifyScan("036000291452"), { kind: "upc", upc: "036000291452", addon: "" });
+  assert.deepEqual(classifyScan("0036000291452"), { kind: "upc", upc: "036000291452", addon: "" });
+  assert.deepEqual(classifyScan("03600029145212"), { kind: "upc", upc: "036000291452", addon: "12" });
+  assert.deepEqual(classifyScan("03600029145200799", { scanned: true }),
+    { kind: "upc", upc: "036000291452", addon: "00799" });
+  assert.deepEqual(classifyScan("003600029145200799"), { kind: "upc", upc: "036000291452", addon: "00799" });
+});
+
+test("ISBNs still win over UPC parsing", () => {
+  assert.deepEqual(classifyScan("978030640615751299"), { kind: "isbn", isbn: "9780306406157" });
+  assert.equal(classifyScan("036000291453").kind, "invalid");
+});
+
+test("a typed ISBN-13 missing a digit is not taken as a UPC", () => {
+  const r = classifyScan("978030640615");
+  assert.equal(r.kind, "invalid");
+  assert.match(r.reason, /13/);
+});
+
+test("UPC lookup codes are the UPC plus its add-on", () => {
+  assert.equal(upcCode(classifyScan("036000291452")), "036000291452");
+  assert.equal(upcCode(classifyScan("03600029145212")), "03600029145212");
+  assert.equal(upcCode(classifyScan("003600029145200799")), "03600029145200799");
+});
+
+test("only UPCs with an add-on can be learned", () => {
+  assert.ok(!upcLearnable("036000291452"));
+  assert.ok(upcLearnable("03600029145212"));
+  assert.ok(upcLearnable("03600029145200799"));
+  assert.ok(!upcLearnable("0360002914521"));
+  assert.ok(!upcLearnable("036000291452123"));
+  assert.ok(!upcLearnable(""));
+});
+
+test("the confirmation number is read only from a success message", () => {
+  assert.equal(confirmationNumber("Submission successful.  Confirmation #: 123"), "123");
+  assert.equal(confirmationNumber("\n  Submission successful. Confirmation #:A-77\n"), "A-77");
+  assert.equal(confirmationNumber("Submission successful. Confirmation Number: 9001"), "9001");
+  assert.equal(confirmationNumber("Shipment NOT saved: missing title or inmate."), null);
+  assert.equal(confirmationNumber("Submission successful."), null);
+  assert.equal(confirmationNumber("Shipment saved. Confirmation #: 77"), "77");
+  assert.equal(confirmationNumber("Unable to save. Confirmation #: 77"), null);
+  assert.ok(shipmentRefused("Shipment NOT saved: missing title or inmate."));
+  assert.ok(!shipmentRefused("Submission successful.  Confirmation #: 123"));
+  assert.ok(!shipmentRefused("Your shipment was saved."));
+  assert.ok(!shipmentRefused(null));
+  assert.equal(confirmationNumber(""), null);
+  assert.equal(confirmationNumber(null), null);
 });

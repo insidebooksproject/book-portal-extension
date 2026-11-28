@@ -15,6 +15,7 @@ import itertools
 import json
 import time
 import os
+import re
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -24,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
-# Signed Firefox add-ons (they contain API keys, so they're mounted in, not built in).
+# Signed Firefox add-ons (signed outside the image by deploy/sign-firefox.sh, so they are mounted in, not built in).
 FIREFOX_DIR = Path(os.environ.get("FIREFOX_DIR", HERE / "firefox"))
 BASE = "/BookPortal/protected/"
 
@@ -125,6 +126,23 @@ def book_lookup(isbn: str):
             "source": source, "confidence": confidence}
 
 
+# Stand-in for ibp-backend's GET/PUT /api/books/upc/{code} (code = UPC-A +
+# add-on, 12/14/17 digits). The real one answers only from the UPCs
+# volunteers' scans have saved (only codes with an add-on); here one code is
+# known and saved ones are kept in memory (reset with the demo). UPC
+# 000000000000 (any add-on) answers 500, as when the server fails; 404s say
+# why in "reason" ("no_isbn", or "no_book" with the ISBN).
+UPC_KNOWN = {"07014203450851499": "9780399590504"}  # Educated: A Memoir
+# Maps to an ISBN with no book details: 404 with reason "no_book".
+UPC_NO_BOOK = {"07014203450812": "9780306406157"}
+UPC_LEARNED: dict[str, str] = {}
+MAX_UPC_LEARNED = 200
+
+
+def upc_code_valid(code: str) -> bool:
+    return code.isdigit() and len(code) in (12, 14, 17)
+
+
 # Stand-in for ibp-backend's registration queue (GET /api/registration-queue)
 # and POST /api/requests/{code}/items/{item_id}/registrations, for batch mode.
 # A few demo books, reset with the demo; one is for inmate 00000000 (not found
@@ -171,6 +189,46 @@ def register(code: str, item_id: str, revision) -> tuple[int, dict]:
     return 201, queue_entry(entry)
 
 
+# Stand-in for ibp-backend's POST /api/requests/{code}/portal-registrations
+# (scan mode records each book the portal saves for a TEX package label).
+# Kept in memory; the same confirmation number again for a package is a
+# retry (200). Test hook: FAIL_REPORTS answers the next N with a 503.
+PORTAL_REGISTRATIONS: list[dict] = []
+FAIL_REPORTS = [0]
+# Test hook: the wording of the success message ({id} is the confirmation
+# number), to try wordings the real portal might use.
+SUCCESS_MESSAGE_DEFAULT = "Submission successful.  Confirmation #: {id}"
+SUCCESS_MESSAGE = [SUCCESS_MESSAGE_DEFAULT]
+
+
+def portal_registration(code: str, body) -> tuple[int, dict]:
+    if FAIL_REPORTS[0]:
+        FAIL_REPORTS[0] -= 1
+        return 503, {"detail": "Service unavailable."}
+    if not isinstance(body, dict):
+        return 422, {"detail": "Expected a JSON object."}
+    m = re.fullmatch(r"TEX-(\d{1,8})-(\d+)", code, re.IGNORECASE)
+    if not m:
+        return 404, {"detail": "Request not found."}
+    fields = {k: body.get(k) for k in ("isbn", "title", "author", "tdcj_number", "confirmation_number")}
+    text_ok = all(isinstance(fields[k], str) and 3 <= len(fields[k].strip()) <= 100 for k in ("title", "author"))
+    if not text_ok or not re.fullmatch(r"\d{8}", str(fields["tdcj_number"])) \
+            or not re.fullmatch(r"[A-Za-z0-9-]{1,32}", str(fields["confirmation_number"])) \
+            or fields["isbn"] is not None and not re.fullmatch(r"\d{13}", str(fields["isbn"])):
+        return 422, {"detail": "Invalid report."}
+    if fields["tdcj_number"] != m[1].zfill(8):
+        return 409, {"detail": "The portal shipment is for a different inmate."}
+    code = f"TEX-{m[1].zfill(8)}-{int(m[2])}"
+    old = next((r for r in PORTAL_REGISTRATIONS
+                if r["code"] == code and r["confirmation_number"] == fields["confirmation_number"]), None)
+    if old:
+        return 200, old
+    PORTAL_REGISTRATIONS.append({"code": code, **fields})
+    del PORTAL_REGISTRATIONS[:-MAX_QUEUE]
+    print(f"mock portal registration: {PORTAL_REGISTRATIONS[-1]}", flush=True)
+    return 201, PORTAL_REGISTRATIONS[-1]
+
+
 def legacy_request(request_id: int):
     if not 0 < request_id <= LEGACY_MAX or request_id % 1000 == 0:
         return None
@@ -201,10 +259,11 @@ def page(title: str, body: str) -> bytes:
 </head>
 <body>
 <header class="mock-banner"><span>MOCK BOOK PORTAL: for IBP demos and testing. Not TDCJ; nothing here is real or sent anywhere.</span></header>
-<main class="card">
+<div id="main-content" class="container"><div class="panel">
 {body}
-</main>
-<footer>Mock data only. Restarting the server clears all shipments.</footer>
+</div></div>
+<footer><p>Mock data only. Restarting the server clears all shipments.</p>
+<p>A stand-in for testing the IBP Book Portal Scanner extension; not affiliated with TDCJ.</p></footer>
 <script src="{BASE}static/mock.js"></script>
 </body>
 </html>""".encode()
@@ -223,6 +282,11 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
       the ISBN is sent to Open Library (openlibrary.org) directly.</li>
   <li>For an old package label, it sends the label's request number to that same
       server to find the inmate it was for.</li>
+  <li>When the portal saves a shipment for a book scanned with an IBP package
+      label, it tells that same server which book (ISBN, title, author), which
+      package and TDCJ number, and the portal's confirmation number, so Inside Books
+      Project knows what was sent. If the server can't be reached, it keeps that in
+      the browser's extension storage and sends it later.</li>
   <li>Batch registration loads the books Inside Books Project has recorded (title,
       author, TDCJ number and IBP package code) from that same server, and tells it
       which ones the volunteer submitted. It keeps the batch in progress in the
@@ -257,63 +321,96 @@ Fixed test inmates: {", ".join(f"TDCJ {i['tdcj']} ({i['name']})" for i in INMATE
 """)
 
 
-def entry(confirmation: str = "", kept: dict | None = None) -> bytes:
+def entry(confirmation: str = "", kept: dict | None = None, vendors: list[str] = VENDORS) -> bytes:
     # After a submit the real portal reloads this page with title, author and
     # date kept (for sending the same book to more recipients), vendor reset,
     # SID/TDCJ cleared, and "No More Recipients to Add" in place of Cancel.
     kept = kept or {}
     val = lambda k: html.escape(kept.get(k, ""), quote=True)
     options = '<option value="">-- Select Vendor--</option>' + "".join(
-        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in VENDORS
+        f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in vendors
     ) + '<option value="--OTHER--">--OTHER--</option>'
     confirm = (
         f'<div id="div_shipment_confirmation_message" class="confirm">{html.escape(confirmation)}</div>'
         if confirmation else ""
     )
+    # Markup follows the real page (checked 2026-11-11): label/input rows,
+    # SID # and TDCJ # rows split by "-OR-", and the inmate dialog's rows.
     return page("BookPortal Shipment Entry", f"""
-<h1>Add New Shipment</h1>
-<div class="toolbar"><a class="btn" href="dashboard.action">Dashboard</a></div>
+<h1>Shipment Entry</h1>
+<div><a class="btn" href="dashboard.action">Dashboard</a></div>
 {confirm}
+<div id="div_shipment_book_details">
 <form id="saveShipmentEntry" name="saveShipmentEntry" action="saveShipmentEntry" method="post">
-  <fieldset>
-    <legend>Book</legend>
-    <label for="bookTitle">Title:</label>
-    <input type="text" id="bookTitle" name="shipment.book.title" maxlength="100" value="{val('title')}">
-    <label for="bookAuthor">Author:</label>
-    <input type="text" id="bookAuthor" name="shipment.book.author" maxlength="100" value="{val('author')}">
-    <label for="bookVendor">Vendor:</label>
-    <select id="bookVendor" name="shipment.book.vendor">{options}</select>
-    <input type="text" id="otherVendorInput" style="display:none" placeholder="Vendor name">
-    <label for="dateOrdered">Date Ordered:</label>
-    <input type="date" id="dateOrdered" name="shipment.dateOrdered" value="{val('dateOrdered')}">
-  </fieldset>
-  <fieldset>
-    <legend>{"Search Another Inmate by" if kept else "Inmate"} (enter SID # or TDCJ #)</legend>
-    <label for="sid">SID #:</label>
-    <input type="text" id="sid" name="inmate.sid" maxlength="8">
-    <label for="tdcj">TDCJ #:</label>
-    <input type="text" id="tdcj" name="inmate.tdcj" maxlength="8">
-  </fieldset>
-  <!-- Disabled until every required field is valid (mock.js), like the real page. -->
-  <button type="submit" id="button_search_inmate" class="btn" disabled>Search Inmate</button>
-  {'<a class="btn" href="dashboard.action">No More Recipients to Add</a>' if kept else '<a href="dashboard.action">Cancel</a>'}
+  <div class="instructions">
+    <span><span class="req">*</span> <i>Indicates Required Field</i></span><br><br>
+    <span><i>Complete all required Shipment Entry fields before searching for an inmate.</i></span>
+  </div>
+  <div class="form-container validationDiv">
+    <div class="form-row">
+      <label for="bookTitle" class="form-label requiredFieldLabel">Title:</label>
+      <div class="inputAndError"><input type="text" id="bookTitle" class="form-input" name="shipment.book.title" maxlength="100" placeholder="Book title" value="{val('title')}"></div>
+    </div>
+    <div class="form-row">
+      <label for="bookAuthor" class="form-label requiredFieldLabel">Author:</label>
+      <div class="inputAndError"><input type="text" id="bookAuthor" class="form-input" name="shipment.book.author" maxlength="100" placeholder="Book author" value="{val('author')}"></div>
+    </div>
+    <div class="form-row">
+      <label for="bookVendor" class="form-label requiredFieldLabel">Vendor:</label>
+      <span class="vendor-container">
+        <select id="bookVendor" class="form-input" name="shipment.book.vendor">{options}</select>
+        <input type="text" id="otherVendorInput" class="form-input" style="display:none" placeholder="Vendor name">
+      </span>
+    </div>
+    <div class="form-row">
+      <label for="dateOrdered" class="form-label requiredFieldLabel">Date Ordered:</label>
+      <input type="date" id="dateOrdered" class="form-input" name="shipment.dateOrdered" value="{val('dateOrdered')}">
+    </div>
+  </div>
+  <span id="div_inmate_search">
+    <div class="form-container">
+      <h2>{"Search Another Inmate" if kept else "Search Inmate"}</h2>
+      <span><i>SID # or TDCJ # must be entered before searching</i></span>
+      <div class="form-row">
+        <label for="sid" class="form-label">SID #:</label>
+        <div class="inputAndError"><input type="text" id="sid" class="form-input" name="inmate.sid" maxlength="8" placeholder="Inmate SID #"></div>
+      </div>
+      <div class="form-row">-OR-</div>
+      <div class="form-row">
+        <label for="tdcj" class="form-label">TDCJ #:</label>
+        <div class="inputAndError"><input type="text" id="tdcj" class="form-input" name="inmate.tdcj" maxlength="8" placeholder="Inmate TDCJ #"></div>
+      </div>
+      <div class="buttons">
+        <!-- Disabled until every required field is valid (mock.js), like the real page. -->
+        <button type="submit" id="button_search_inmate" class="btn" disabled>Search Inmate</button>
+        {'<a class="btn" href="dashboard.action">No More Recipients to Add</a>' if kept else '<a class="btn" href="dashboard.action">Cancel</a>'}
+      </div>
+    </div>
+  </span>
 </form>
+<div class="buttons"></div><!-- empty on the real page too -->
+</div>
 
 <dialog id="dialog_no_inmate_found">
-  <p>No inmate was found matching that SID # / TDCJ #.</p>
-  <button type="submit" id="button_close_no_inmate_match" class="btn">Close</button>
+  <div>
+    <span class="errorText">Error</span>
+    <span class="errorText">No Inmate found matching your search</span>
+  </div>
+  <div class="buttons"><button type="submit" id="button_close_no_inmate_match" class="btn">Close</button></div>
 </dialog>
 
 <dialog id="dialog_inmate_detail">
-  <h3>Confirm Inmate</h3>
-  <dl>
-    <dt>Name</dt><dd id="inmateName"></dd>
-    <dt>SID #</dt><dd id="inmateSID"></dd>
-    <dt>TDCJ #</dt><dd id="inmateTDCJ"></dd>
-    <dt>Unit</dt><dd id="inmateUnit"></dd>
-  </dl>
-  <button type="submit" id="cancel_inmate_detail" class="btn secondary">Cancel</button>
-  <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
+  <div class="form-container">
+    <h3>Inmate Details</h3>
+    <div class="form-row"><b>Name:</b><span id="inmateName" class="form-input"></span></div>
+    <div class="form-row"><b>SID #:</b><span id="inmateSID" class="form-input"></span></div>
+    <div class="form-row"><b>TDCJ #:</b><span id="inmateTDCJ" class="form-input"></span></div>
+    <div class="form-row"><b>Unit:</b><span id="inmateUnit" class="form-input"></span></div>
+    <div class="buttons">
+      <button type="submit" id="cancel_inmate_detail" class="btn">Cancel</button>
+      <button type="submit" id="button_submit_shipment_to_inmate" class="btn">Submit Shipment for Inmate</button>
+    </div>
+  </div>
 </dialog>
 
 <form id="form_submit_shipment_entry" action="{BASE}submitShipmentEntry.action" method="post">
@@ -358,12 +455,18 @@ class Handler(BaseHTTPRequestHandler):
             sid = q.get("shipment.id", [""])[0]
             s = next((s for s in SHIPMENTS if str(s["id"]) == sid), None)
             if s:
-                return self.send(entry(f"Submission successful.  Confirmation #: {s['id']}", s))
+                return self.send(entry(SUCCESS_MESSAGE[0].replace("{id}", str(s["id"])), s))
+            if "novendor" in q:  # ?novendor=1, for testing: a vendor list without IBP
+                return self.send(entry(vendors=[v for v in VENDORS if v != "Inside Book Project"]))
             return self.send(entry())
         if path == BASE + "reset.action":
             SHIPMENTS.clear()
             QUEUE[:] = demo_queue()
             REGISTRATIONS.clear()
+            PORTAL_REGISTRATIONS.clear()
+            FAIL_REPORTS[0] = 0
+            SUCCESS_MESSAGE[0] = SUCCESS_MESSAGE_DEFAULT
+            UPC_LEARNED.clear()
             return self.redirect(BASE + "dashboard.action")
         if path in ("/privacy", "/privacy.html"):
             return self.send(page("IBP Book Portal Scanner privacy", PRIVACY))
@@ -373,6 +476,21 @@ class Handler(BaseHTTPRequestHandler):
             if f.is_file() and f.suffix in (".xpi", ".json"):
                 ctype = "application/x-xpinstall" if f.suffix == ".xpi" else "application/json"
                 return self.send(f.read_bytes(), ctype)
+        if path.startswith("/api/books/upc/"):
+            code = path.rsplit("/", 1)[1]
+            if not upc_code_valid(code):
+                return self.send(b'{"detail": "Not a valid UPC."}', "application/json", 422)
+            if code.startswith("0" * 12):
+                return self.send(b"Internal Server Error", "text/plain", 500)
+            isbn = UPC_KNOWN.get(code) or UPC_NO_BOOK.get(code) or UPC_LEARNED.get(code)
+            if not isbn:
+                return self.send(b'{"detail": "No ISBN known for this UPC.", "reason": "no_isbn"}',
+                                 "application/json", 404)
+            found = None if code in UPC_NO_BOOK else book_lookup(isbn)
+            if found:
+                return self.send(json.dumps({**found, "upc_source": "volunteer"}).encode(), "application/json")
+            body = {"detail": "No book details for this UPC's ISBN.", "reason": "no_book", "isbn": isbn}
+            return self.send(json.dumps(body).encode(), "application/json", 404)
         if path.startswith("/api/books/"):
             isbn = path.rsplit("/", 1)[1]
             if not isbn.isdigit() or len(isbn) != 13:
@@ -390,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(body).encode(), "application/json")
         if path == "/api/_mock/registrations":
             return self.send(json.dumps(REGISTRATIONS).encode(), "application/json")
+        if path == "/api/_mock/portal-registrations":
+            return self.send(json.dumps(PORTAL_REGISTRATIONS).encode(), "application/json")
         if path.startswith("/packages/"):
             code = urllib.parse.unquote(path.rsplit("/", 1)[1])
             return self.send(page("IBP package", f"<h1>{html.escape(code)}</h1>"
@@ -430,6 +550,29 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
+    def do_PUT(self):
+        path = urllib.parse.urlsplit(self.path).path
+        if path.startswith("/api/") and REDIRECT_TO and not path.startswith("/api/_mock/"):
+            return self.redirect_to(REDIRECT_TO[0] + path)
+        if path.startswith("/api/books/upc/"):
+            code = path.rsplit("/", 1)[1]
+            body = self.json_body()
+            isbn = body.get("isbn") if isinstance(body, dict) else None
+            if not upc_code_valid(code) or len(code) == 12 \
+                    or not isinstance(isbn, str) or not isbn.isdigit() or len(isbn) != 13:
+                return self.send(b'{"detail": "Need a UPC with add-on and an ISBN-13."}', "application/json", 422)
+            known = UPC_KNOWN.get(code) or UPC_NO_BOOK.get(code) or UPC_LEARNED.get(code)
+            if known and known != isbn:
+                return self.send(b'{"detail": "UPC already mapped to another ISBN."}', "application/json", 409)
+            if code not in UPC_KNOWN and code not in UPC_NO_BOOK:
+                UPC_LEARNED[code] = isbn
+                while len(UPC_LEARNED) > MAX_UPC_LEARNED:
+                    del UPC_LEARNED[next(iter(UPC_LEARNED))]
+            self.send_response(204)
+            self.end_headers()
+            return
+        self.send(b"Not found", "text/plain", 404)
+
     def do_POST(self):
         path = urllib.parse.urlsplit(self.path).path
         parts = path.split("/")
@@ -438,6 +581,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/_mock/delay":
             REPORT_DELAY[0] = float((self.json_body() or {}).get("seconds") or 0)
             return self.send(b"{}", "application/json")
+        if path == "/api/_mock/success-message":
+            text = (self.json_body() or {}).get("text")
+            SUCCESS_MESSAGE[0] = text[:200] if isinstance(text, str) and text else SUCCESS_MESSAGE_DEFAULT
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/fail-reports":
+            FAIL_REPORTS[0] = int((self.json_body() or {}).get("count") or 0)
+            return self.send(b"{}", "application/json")
+        # /api/requests/{code}/portal-registrations
+        if len(parts) == 5 and parts[1:3] == ["api", "requests"] and parts[4] == "portal-registrations":
+            status, data = portal_registration(urllib.parse.unquote(parts[3]), self.json_body())
+            return self.send(json.dumps(data).encode(), "application/json", status)
         if path == "/api/_mock/drop-submit":
             DROP_SUBMITS[0] += 1
             return self.send(b"{}", "application/json")

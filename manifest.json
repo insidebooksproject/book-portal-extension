@@ -1,10 +1,9 @@
 {
   "manifest_version": 3,
   "name": "IBP Book Portal Scanner",
-  "version": "0.5.1",
+  "version": "0.7.1",
   "description": "Scan an ISBN and a TDCJ number to fill the TDCJ Book Portal's Add New Shipment form.",
   "background": {
-    "service_worker": "background.js",
     "scripts": [
       "batch-core.js",
       "background.js"
@@ -52,13 +51,16 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "book-portal-scanner@ibp.jstarr.me",
-      "strict_min_version": "128.0",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": [
           "none"
         ]
       },
-      "update_url": "https://bookportal.jstarr.me/firefox/updates.json"
+      "update_url": "https://insidebooksproject.github.io/book-portal-extension/firefox/updates.json"
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   },
   "icons": {

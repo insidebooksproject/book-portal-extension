@@ -38,13 +38,29 @@ const IBPPortal = (() => {
     node.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  // Vendor is always IBP and Date Ordered always today, so both are set and
+  // their rows hidden (the portal still reads the fields). False if the
+  // portal's vendor list has no IBP: Vendor then stays visible so it can
+  // still be picked by hand.
   function setDefaults() {
-    if (!el.vendor.value) {
-      const opt = [...el.vendor.options].find((o) => o.text.trim() === VENDOR);
-      if (opt) setValue(el.vendor, opt.value);
+    const opt = [...el.vendor.options].find((o) => o.text.trim() === VENDOR);
+    if (opt) {
+      if (el.vendor.value !== opt.value) setValue(el.vendor, opt.value);
+      hideField(el.vendor);
     }
     // The page blocks typing in the date field; setting .value works.
-    if (el.date && !el.date.value) el.date.value = todayIso();
+    if (el.date) {
+      const today = todayIso();
+      if (el.date.value !== today) el.date.value = today;
+      hideField(el.date);
+    }
+    return Boolean(opt);
+  }
+  function hideField(node) {
+    const row = node.closest(".form-row");
+    // Without the portal's label/input rows, hide the field and its label.
+    const parts = row ? [row] : [node, ...(node.labels ?? [])];
+    for (const part of parts) part.classList.add("ibp-hidden");
   }
 
   // The portal keeps Search Inmate disabled until its own validation, which
@@ -68,7 +84,7 @@ const IBPPortal = (() => {
   }
 
   const DISABLED_HELP = "The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
-    "at least 3 characters, and vendor and date must be set.";
+    "at least 3 characters, and the TDCJ # 8 digits.";
 
-  return { el, MAXLEN, setValue, setDefaults, pressSearch, DISABLED_HELP, loadedWith };
+  return { el, VENDOR, MAXLEN, setValue, setDefaults, pressSearch, DISABLED_HELP, loadedWith };
 })();

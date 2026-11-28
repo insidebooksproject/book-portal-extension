@@ -1,41 +1,187 @@
+/* The scan panel and form on the left, the session's history on the right
+   (below it in a narrow window). */
+#ibp-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1em 1.5em;
+}
+#ibp-history {
+  flex: 1 1 16em;
+  min-width: 16em;
+  font-size: 0.875rem;
+}
+#ibp-history .ibp-history-title {
+  font-weight: bold;
+  font-size: 1rem;
+  margin-bottom: 0.4em;
+}
+#ibp-history .ibp-history-empty {
+  color: #555;
+  margin-top: 0.4em;
+}
+#ibp-history table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+#ibp-history th,
+#ibp-history td {
+  text-align: left;
+  padding: 0.25em 0.4em;
+  border: 0;
+  border-bottom: 1px solid #dde3ea;
+  background: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#ibp-history th:first-child { width: 4.5em; }
+#ibp-history th:nth-child(2) { width: 45%; }
+#ibp-history th { border-bottom-color: #9aa5b1; }
+#ibp-history tr.ibp-current td { background: #fff3cd; }
+
+/* The scan panel above the form, as wide as the form's rows (content.js). */
+#ibp-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 1em;
+  max-width: 100%;
+}
 #ibp-scan-panel {
-  margin: 0 0 1em;
-  padding: 0.75em 1em;
+  box-sizing: border-box;
+  /* Thin top and bottom, so the panel's extra button row still leaves
+     Search Inmate on a laptop screen. */
+  padding: 0.5em 1em;
   border: 2px solid #1f5fa8;
   border-radius: 6px;
   background: #eef4fb;
   font-size: 1rem;
 }
-#ibp-scan-panel label {
+#ibp-scan-panel > label {
+  display: block;
   font-weight: bold;
-  margin-right: 0.5em;
+  margin-bottom: 0.4em;
+}
+.ibp-scan-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+/* Buttons for titles with no ISBN, on their own row under the scan box so
+   the scan box keeps its width as more are added. */
+.ibp-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-top: 0.5em;
 }
 #ibp-scan-input {
+  flex: 1;
+  min-width: 0;
   font-size: 1.2rem;
-  width: 16em;
   padding: 0.2em 0.4em;
 }
-#ibp-scan-clear {
-  margin-left: 0.5em;
+/* The portal's form rows as one column, reordered (content.js reorderRows). */
+form.ibp-rows {
+  display: flex !important;
+  flex-direction: column;
 }
+.ibp-flatten {
+  display: contents !important;
+}
+/* The heading with the portal's button row (Logout) beside it, not below. */
+.ibp-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1em;
+}
+.ibp-heading-row > div {
+  margin: 0 !important;
+}
+/* Two lines tall even when empty, so the form below doesn't jump as
+   messages change length. */
 #ibp-scan-status {
   margin-top: 0.5em;
-  min-height: 1.2em;
+  line-height: 1.4;
+  min-height: 2.8em;
 }
 #ibp-scan-status[data-kind="ok"] { color: #155724; }
 #ibp-scan-status[data-kind="error"] { color: #a12020; font-weight: bold; }
+#ibp-scan-status[data-kind="idle"] { color: #555; }
+/* A problem with the page itself that stays up (content.js setDefaults). */
+#ibp-scan-warning {
+  margin-top: 0.5em;
+  padding: 0.5em 0.75em;
+  border: 2px solid #a12020;
+  border-radius: 6px;
+  background: #fbeaea;
+  color: #a12020;
+  font-weight: bold;
+}
 
-/* IBP doesn't use SID numbers; hide the SID # field and the SID line in the
-   confirm dialog so volunteers only see TDCJ #. Hidden, not removed: the
-   portal's own script still reads #sid (the extension keeps it empty). */
+/* IBP doesn't use SID numbers; hide the SID # row and the SID line in the
+   inmate dialog so volunteers only see TDCJ #. Hidden, not removed: the
+   portal's own script still reads #sid (the extension keeps it empty).
+   content.js hides the "-OR-" row between SID # and TDCJ #. */
 #sid,
 label[for="sid"],
-#inmateSID {
+#inmateSID,
+.ibp-hidden {
   display: none !important;
 }
 /* Separate rule: a browser without :has() drops only this one. */
-dt:has(+ #inmateSID) {
+.form-row:has(#sid),
+.form-row:has(#inmateSID) {
   display: none !important;
+}
+
+/* In the inmate dialog: the inmate carried over from the last book. */
+#ibp-same-inmate {
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+  max-width: 28em;
+  border: 2px solid #d39e00;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #533f03;
+  font-weight: bold;
+}
+
+/* In the inmate dialog: this book already went to this inmate from this tab. */
+#ibp-duplicate {
+  margin: 0.5em 0;
+  padding: 0.5em 0.75em;
+  max-width: 28em;
+  border: 2px solid #a12020;
+  border-radius: 6px;
+  background: #fbeaea;
+  color: #a12020;
+  font-weight: bold;
+}
+
+/* In the inmate dialog: the book being sent, under the inmate's details. */
+#ibp-dialog-book {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  padding-top: 0.5em;
+  border-top: 1px solid #ccc;
+}
+#ibp-dialog-book .form-input {
+  min-width: 0;
+  max-width: 24em;
+  overflow-wrap: anywhere;
+}
+#ibp-dialog-book-check {
+  margin: 0;
+  padding: 0.4em 0.6em;
+  border: 2px solid #d39e00;
+  border-radius: 6px;
+  background: #fff3cd;
+  color: #533f03;
+  font-weight: bold;
 }
 
 /* Batch registration (batch.js). */

@@ -18,6 +18,28 @@ function isbn13Valid(s) {
   return sum % 10 === 0;
 }
 
+// UPC-A check digit (12 digits; the same check as an EAN-13 with a leading 0).
+function upcValid(s) {
+  if (!/^\d{12}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(s[i]) * (i % 2 ? 1 : 3);
+  return sum % 10 === 0;
+}
+
+// A UPC-A, maybe sent as EAN-13 (leading 0) and maybe with a 2- or 5-digit
+// add-on. Returns {upc, addon} or null. ISBN-13s start 978/979 and never
+// reach here as 0-prefixed codes, so this can't match a real ISBN barcode.
+function parseUpc(s) {
+  for (const core of [s.startsWith("0") ? s.slice(1) : null, s]) {
+    if (core === null) continue;
+    const addon = core.slice(12);
+    if ([0, 2, 5].includes(addon.length) && upcValid(core.slice(0, 12))) {
+      return { upc: core.slice(0, 12), addon };
+    }
+  }
+  return null;
+}
+
 function isbn10To13(s) {
   const core = "978" + s.slice(0, 9);
   let sum = 0;
@@ -38,18 +60,24 @@ const LEGACY_RECENT_MIN = 264807;
 
 // Classify one scan or typed entry. `scanned` is true when the characters
 // arrived as a barcode scanner's burst rather than typed by hand.
-// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj},
-// {kind: "legacy", requestId} (an old numeric package label), or
+// Returns {kind: "isbn", isbn} (ISBN-13), {kind: "tdcj", tdcj} (with
+// `code`, the package's request code, when it was a package label),
+// {kind: "legacy", requestId} (an old numeric package label),
+// {kind: "upc", upc, addon} (a retail barcode some mass-market paperbacks
+// carry instead of the ISBN; addon is "" or its 2/5 digits), or
 // {kind: "invalid", reason}.
 function classifyScan(raw, { scanned = false } = {}) {
   // IBP package label barcode: JURISDICTION-INMATEID-INDEX, e.g. TEX-1234567-2
-  // (ibp-backend/ibp/labels.py).
+  // (backend/ibp/labels.py).
   const pkg = String(raw).trim().toUpperCase().match(/^([A-Z]{3})-(\d{1,8})-(\d+)$/);
   if (pkg) {
     if (pkg[1] !== "TEX") {
       return { kind: "invalid", reason: `${pkg[1]} package: the Book Portal is for TDCJ (TEX) only` };
     }
-    return { kind: "tdcj", tdcj: pkg[2].padStart(8, "0") };
+    // `code` is the request code IBP knows the package by (as
+    // ibp-backend's labels.label_package_id writes it), to record the book.
+    const tdcj = pkg[2].padStart(8, "0");
+    return { kind: "tdcj", tdcj, code: `TEX-${tdcj}-${Number(pkg[3])}` };
   }
 
   const s = String(raw).toUpperCase().replace(/[\s-]/g, "");
@@ -68,6 +96,15 @@ function classifyScan(raw, { scanned = false } = {}) {
     }
     return { kind: "tdcj", tdcj: s.padStart(8, "0") };
   }
+  // A 12-digit entry starting 978/979 typed by hand is an ISBN-13 missing a
+  // digit, even if it happens to pass the UPC check.
+  if (!scanned && /^97[89]\d{9}$/.test(s)) {
+    return { kind: "invalid", reason: "12 digits; an ISBN-13 has 13" };
+  }
+  if (/^\d+$/.test(s) && !isbn13Valid(s.slice(0, 13))) {
+    const upc = parseUpc(s);
+    if (upc) return { kind: "upc", ...upc };
+  }
   if (s.length === 10) {
     return isbn10Valid(s)
       ? { kind: "isbn", isbn: isbn10To13(s) }
@@ -85,6 +122,19 @@ function classifyScan(raw, { scanned = false } = {}) {
   return { kind: "invalid", reason: "not an ISBN or TDCJ number" };
 }
 
+// The code the IBP server looks a UPC up by: the UPC-A plus any add-on
+// (12, 14 or 17 digits).
+function upcCode({ upc, addon = "" }) {
+  return upc + addon;
+}
+
+// Whether the IBP server will learn a UPC's ISBN from a volunteer (PUT
+// /api/books/upc/{code}): only codes with an add-on, since a bare UPC is
+// often shared by many titles from one publisher.
+function upcLearnable(code) {
+  return /^\d{12}(\d{2}|\d{5})$/.test(code);
+}
+
 // Turn ibp-backend's answer for an old label into a TDCJ # or a reason.
 // `inmate` is {jurisdiction, id, first_name, last_name, action} (action: the
 // legacy request's, "Filled" or "Tossed"), or null if no such request.
@@ -98,6 +148,22 @@ function legacyLabelResult(requestId, inmate) {
   return { ok: true, tdcj: String(inmate.id).padStart(8, "0"), name };
 }
 
+// Whether the portal's message after a submit says the shipment was refused
+// (the mock's "Shipment NOT saved: …"; the real portal's wording is unknown).
+function shipmentRefused(text) {
+  return /not saved|error|fail|invalid|unable/i.test(String(text ?? ""));
+}
+
+// The confirmation number in the portal's message after a submit
+// ("Submission successful.  Confirmation #: 123"), or null if the message
+// is a refusal or shows no number.
+function confirmationNumber(text) {
+  const t = String(text ?? "");
+  if (shipmentRefused(t)) return null;
+  const m = t.match(/Confirmation\s*(?:#|No\.?|Number)?\s*:?\s*([A-Za-z0-9-]{1,32})\b/i);
+  return m ? m[1] : null;
+}
+
 // Local date as YYYY-MM-DD for <input type="date">.
 function todayIso(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
@@ -105,5 +171,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, confirmationNumber, shipmentRefused, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }

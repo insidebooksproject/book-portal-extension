@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy the extension's files into a staging directory ($1). Used by
-# sign-firefox.sh and build-chrome.sh.
+# sign-firefox.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dest=$1
