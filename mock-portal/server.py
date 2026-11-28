@@ -229,6 +229,31 @@ def portal_registration(code: str, body) -> tuple[int, dict]:
     return 201, PORTAL_REGISTRATIONS[-1]
 
 
+# Stand-in for ibp-backend's POST /api/client-errors (the extension's error
+# reports): one event per request, at most 16 KiB (413), kept in memory (the
+# last MAX_CLIENT_ERRORS) with the time added, and listed at
+# /api/_mock/client-errors. Reset with the demo.
+CLIENT_ERRORS: list[dict] = []
+MAX_CLIENT_ERRORS = 200
+MAX_CLIENT_ERROR_BYTES = 16 * 1024
+
+
+def client_error(raw: bytes) -> int:
+    if len(raw) > MAX_CLIENT_ERROR_BYTES:
+        return 413
+    try:
+        event = json.loads(raw)
+    except ValueError:
+        return 422
+    if not isinstance(event, dict) or not isinstance(event.get("msg"), str) \
+            or event.get("app") not in ("frontend", "book-portal-extension"):
+        return 422
+    CLIENT_ERRORS.append({**event, "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")})
+    del CLIENT_ERRORS[:-MAX_CLIENT_ERRORS]
+    print(f"mock client error: {event.get('level')} {event.get('logger')}: {event['msg']}", flush=True)
+    return 204
+
+
 def legacy_request(request_id: int):
     if not 0 < request_id <= LEGACY_MAX or request_id % 1000 == 0:
         return None
@@ -464,6 +489,7 @@ class Handler(BaseHTTPRequestHandler):
             QUEUE[:] = demo_queue()
             REGISTRATIONS.clear()
             PORTAL_REGISTRATIONS.clear()
+            CLIENT_ERRORS.clear()
             FAIL_REPORTS[0] = 0
             SUCCESS_MESSAGE[0] = SUCCESS_MESSAGE_DEFAULT
             UPC_LEARNED.clear()
@@ -510,6 +536,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(json.dumps(REGISTRATIONS).encode(), "application/json")
         if path == "/api/_mock/portal-registrations":
             return self.send(json.dumps(PORTAL_REGISTRATIONS).encode(), "application/json")
+        if path == "/api/_mock/client-errors":
+            return self.send(json.dumps(CLIENT_ERRORS).encode(), "application/json")
         if path.startswith("/packages/"):
             code = urllib.parse.unquote(path.rsplit("/", 1)[1])
             return self.send(page("IBP package", f"<h1>{html.escape(code)}</h1>"
@@ -588,6 +616,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/_mock/fail-reports":
             FAIL_REPORTS[0] = int((self.json_body() or {}).get("count") or 0)
             return self.send(b"{}", "application/json")
+        if path == "/api/client-errors":
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_CLIENT_ERROR_BYTES:
+                self.send_response(413)
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                return
+            self.send_response(client_error(self.rfile.read(length)))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         # /api/requests/{code}/portal-registrations
         if len(parts) == 5 and parts[1:3] == ["api", "requests"] and parts[4] == "portal-registrations":
             status, data = portal_registration(urllib.parse.unquote(parts[3]), self.json_body())

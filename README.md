@@ -195,6 +195,9 @@ own `/api` instead:
   those ending in 000; ...999 is federal and ...998 tossed.
 - `/api/requests/<code>/portal-registrations`: kept in memory, reset with the
   demo.
+- `/api/client-errors`: the extension's error reports, kept in memory (the
+  last 200; `GET /api/_mock/client-errors` lists them, as the e2e test
+  checks), reset with the demo.
 
 ## Release
 
