@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, redactLocation, credentialKey, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
+const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, credentialKey, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
 
 const size = (o) => Buffer.byteLength(JSON.stringify(o));
 
@@ -177,22 +177,32 @@ test("redactSecrets takes a quoted value with escaped quotes whole, also inside 
   assert.equal(redactSecrets(JSON.stringify(JSON.stringify({ password: 'a"b c d' }))), '"{\\"password\\":<secret>}"');
 });
 
-test("redactSecrets keeps stack frames whole around a secret", () => {
+test("redactSecrets keeps the next frame after a key at the end of a line", () => {
   // A key at the end of one line can't take the next frame.
   assert.equal(redactSecrets("Error: missing cookie:\n    at renderRows (moz-extension://x/content.js:1:2)"),
     "Error: missing cookie:\n    at renderRows (moz-extension://x/content.js:1:2)");
-  // A credential in a frame's URL goes; the path and :line:col stay.
+  // A frame whose URL carries a credential loses its :line:col.
   assert.equal(redactSecrets("    at f (https://x/app.js?api_key=abc123:10:20)\nf@https://x/a.js?token=zz9:3:4"),
-    "    at f (https://x/app.js?api_key=<secret>:10:20)\nf@https://x/a.js?token=<secret>:3:4");
+    "    at f (https://x/app.js?api_key=<secret>)\nf@https://x/a.js?token=<secret>");
   assert.equal(redactSecrets("GET https://hc-ping.com/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"), "GET https://hc-ping.com/<secret>");
 });
 
-test("redactSecrets replaces a value with numbers in it whole outside a stack frame", () => {
+test("redactSecrets replaces a credential value whole, any :digits tail included", () => {
   assert.equal(redactSecrets("lookup failed: token=example:123:456 later"), "lookup failed: token=<secret> later");
   assert.equal(redactSecrets("password=abc:1"), "password=<secret>");
-  assert.equal(redactLocation("https://x/app.js?token=abc:9:8"), "https://x/app.js?token=<secret>:9:8");
+  // A line that looks like a stack frame is no exception.
+  assert.equal(redactSecrets("    at token=example:123:456"), "    at token=<secret>");
   const ev = buildReport({ msg: "token=example:123:456", data: { source: "https://x/a.js?token=abc:9:8", note: "token=example:123:456" } },
     { version: "1" });
   assert.equal(ev.msg, "token=<secret>");
-  assert.deepEqual(ev.data, { source: "https://x/a.js?token=<secret>:9:8", note: "token=<secret>" });
+  assert.deepEqual(ev.data, { source: "https://x/a.js?token=<secret>", note: "token=<secret>" });
+});
+
+test("redactSecrets scrubs a long hostile line quickly", () => {
+  for (const unit of ["at (", "a(", 'password=\\"', "x"]) {
+    const line = unit.repeat(Math.ceil((16 * 1024) / unit.length));
+    const start = performance.now();
+    redactSecrets(line);
+    assert.ok(performance.now() - start < 50, `${unit}: ${performance.now() - start} ms`);
+  }
 });
