@@ -141,7 +141,8 @@ options, and any set by browser policy can be removed.
 ## Development
 
 `npm test` runs the `scan.js` tests (ISBN/UPC/TDCJ parsing, confirmation
-numbers). `npm install && npm run e2e` starts the mock portal and drives the
+numbers) and the `report.js` ones (error report format, size and rate
+limits). `npm install && npm run e2e` starts the mock portal and drives the
 extension (installed as a temporary add-on) through a whole shipment in
 headless Firefox (needs `/usr/bin/firefox` or `$FIREFOX`). To test on Firefox
 ESR 140 (the minimum, as on the old Chromebook kiosk), download one with
