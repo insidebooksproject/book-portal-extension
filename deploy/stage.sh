@@ -4,5 +4,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dest=$1
-cp background.js content.js content.css scan.js options.html options.js manifest.json "$dest"/
+cp background.js content.js content.css scan.js report.js options.html options.js manifest.json "$dest"/
 cp -r icons "$dest"/

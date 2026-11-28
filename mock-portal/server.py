@@ -316,6 +316,9 @@ volunteers to fill in the TDCJ Book Portal's shipment form.</p>
       author, TDCJ number and IBP package code) from that same server, and tells it
       which ones the volunteer submitted. It keeps the batch in progress in the
       browser's extension storage until the batch is closed.</li>
+  <li>When something goes wrong, it sends an error report to that same server:
+      what failed, the page's address without its query, the extension's version
+      and, for a package, its IBP package code.</li>
   <li>Nothing is sent to anyone other than Inside Books Project's own server, Open
       Library (ISBNs only), and the Book Portal page itself, which the volunteer
       submits. The extension collects no analytics.</li>
