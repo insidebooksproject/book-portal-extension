@@ -1,7 +1,8 @@
 // End-to-end test of batch registration: the mock portal (with its stand-in
-// IBP queue) and the real extension in headless Chromium.
-//   npm install && node test/e2e-batch.mjs   (CHROMIUM=/path/to/chromium to override)
+// IBP queue) and the real extension in headless Firefox, set up as in e2e.mjs.
+//   npm install && node test/e2e-batch.mjs   (FIREFOX=/path/to/firefox to override)
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -45,17 +46,28 @@ try {
     book("TEX-00123456-2", 5, "Nineteen Eighty-Four", "George Orwell", "00123456"),
   ]);
 
+  // A pinned moz-extension:// UUID, to open the options page (see e2e.mjs).
+  const addonId = JSON.parse(readFileSync(root + "manifest.json", "utf8")).browser_specific_settings.gecko.id;
+  const extUuid = "5d6f5a3e-0b1c-4e2a-9f3d-1b2c3d4e5f61";
   browser = await puppeteer.launch({
-    executablePath: process.env.CHROMIUM || "/usr/bin/chromium", headless: true, pipe: true,
-    enableExtensions: [root], args: ["--no-first-run"],
+    browser: "firefox", executablePath: process.env.FIREFOX || "/usr/bin/firefox", headless: true,
+    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+    extraPrefsFirefox: { "extensions.webextensions.uuids": JSON.stringify({ [addonId]: extUuid }) },
   });
-  const worker = await browser.waitForTarget((t) => t.type() === "service_worker", { timeout: 15000 });
-  const extId = new URL(worker.url()).host;
+  assert.equal(await browser.installExtension(root), addonId);
 
   // An extension page isn't the portal: batch messages from it are refused.
   // Point the configured server at the stand-in production server.
   const opts = await browser.newPage();
-  await opts.goto(`chrome-extension://${extId}/options.html`);
+  // No load events for moz-extension:// pages over WebDriver BiDi: start the
+  // navigation and poll for the page (evaluate(), as its CSP blocks the
+  // Function() that waitForFunction() uses).
+  opts.goto(`moz-extension://${extUuid}/options.html`).catch(() => {});
+  for (const end = Date.now() + 5000; ; await new Promise((r) => setTimeout(r, 100))) {
+    if (await opts.evaluate(() => location.protocol === "moz-extension:" && document.readyState === "complete")
+      .catch(() => false)) break;
+    assert.ok(Date.now() < end, "options page didn't load");
+  }
   const refused = await opts.evaluate(async (url) => {
     await chrome.storage.local.set({ serverUrl: url });
     return [
@@ -85,11 +97,19 @@ try {
   await page.goto(`${mock}/BookPortal/protected/startShipmentEntry.action`);
   await waitText("#ibp-batch-head", /IBP: 6 books not registered yet/);
   assert.ok(await visible("ibp-scan-panel"), "scan mode stays available until a batch starts");
+  // The offer sits under the form; a batch takes the scan box's place above it.
+  const panelAt = () => page.evaluate(() => {
+    const form = document.getElementById("saveShipmentEntry").getBoundingClientRect();
+    const panel = document.getElementById("ibp-batch-panel").getBoundingClientRect();
+    return panel.top >= form.bottom ? "under" : panel.bottom <= form.top ? "above" : "overlap";
+  });
+  assert.equal(await panelAt(), "under");
 
   // 1. Start; the first book is filled and searched.
   await click("ibp-batch-start");
   await waitDialog();
   assert.ok(!(await visible("ibp-scan-panel")), "scan box hidden during a batch");
+  assert.equal(await panelAt(), "above");
   assert.match(await head(), /Book 1 of 6: Crime and Punishment by Fyodor Dostoyevsky, TDCJ # 01234567/);
   assert.deepEqual(await fields(), { title: "Crime and Punishment", author: "Fyodor Dostoyevsky", tdcj: "01234567" });
   assert.equal(await page.$eval("#bookVendor", (e) => e.value), "Inside Book Project");
@@ -99,7 +119,9 @@ try {
   // (sharing its sessionStorage) and another site don't resume it; another
   // site can only discard it.
   const openFrom = async (url) => {
-    const target = browser.waitForTarget((t) => t.opener() === page.target());
+    // The new tab (Firefox's WebDriver BiDi doesn't report a target's opener).
+    const known = new Set(browser.targets());
+    const target = browser.waitForTarget((t) => !known.has(t) && t.type() === "page");
     await page.evaluate((u) => window.open(u), url);
     const p2 = await (await target).page();
     await p2.waitForSelector("#ibp-batch-head");
@@ -272,6 +294,13 @@ try {
   await waitText("#ibp-batch-head", /IBP: 3 books not registered yet/);
   assert.ok(await visible("ibp-scan-panel"));
   assert.deepEqual(await fields(), { title: "", author: "", tdcj: "" });
+
+  assert.equal(await panelAt(), "under");
+  // Batch saves are reported by the batch only: scan mode recorded nothing,
+  // listed nothing as sent from this tab, and carries no inmate over.
+  assert.deepEqual(await api("/_mock/portal-registrations"), []);
+  assert.match(await page.$eval("#ibp-history", (e) => e.textContent), /Nothing yet/);
+  assert.equal(await page.$eval("#ibp-scan-status", (e) => e.textContent), "Scan a book, or the package label.");
 
   // The configured (production) server was never asked anything.
   assert.deepEqual(prodHits, []);
