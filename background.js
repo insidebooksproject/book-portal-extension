@@ -71,8 +71,16 @@ function reportError(fields, pageUrl, api = null) {
 }
 
 // An IBP server answer the extension doesn't expect (a 5xx, an odd status,
-// or a body it can't read), for the report's data.
-const httpData = (res, extra = {}) => ({ ...extra, status: res.status });
+// or a body it can't read), for the report's data: its status, and which
+// call it was (a stable operation name the digest can tell calls apart by).
+const OPS = {
+  legacy: "api.inmates.by-request.get",
+  isbn: "api.books.get",
+  upc: "api.books.upc.get",
+  recordUpc: "api.books.upc.put",
+  registration: "api.requests.portal-registrations.post",
+};
+const httpData = (res, operation, extra = {}) => ({ ...extra, status: res.status, operation });
 
 // Uncaught errors in the background script itself.
 self.addEventListener("error", (e) => {
@@ -97,7 +105,7 @@ async function lookupLegacy(requestId, senderUrl) {
     if (res.status === 404) return { ok: true, inmate: null };
     if (!res.ok) {
       reportError({ level: "ERROR", logger: "background.legacy", msg: `old label lookup failed: IBP server HTTP ${res.status}`,
-        data: httpData(res) }, senderUrl);
+        data: httpData(res, OPS.legacy) }, senderUrl);
       return { ok: false, error: `IBP server HTTP ${res.status}` };
     }
     const d = await res.json();
@@ -112,7 +120,7 @@ async function lookupLegacy(requestId, senderUrl) {
   } catch (e) {
     if (res?.ok) {
       reportError({ level: "ERROR", logger: "background.legacy", msg: "old label lookup failed: unreadable answer",
-        exc: errorStack(e), data: httpData(res) }, senderUrl);
+        exc: errorStack(e), data: httpData(res, OPS.legacy) }, senderUrl);
     }
     return { ok: false, error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})` };
   }
@@ -156,10 +164,10 @@ async function lookupIsbn(isbn, senderUrl) {
       };
     }
     serverError = `IBP server HTTP ${res.status}`;
-    failure = { msg: `book lookup failed: IBP server HTTP ${res.status}`, data: httpData(res) };
+    failure = { msg: `book lookup failed: IBP server HTTP ${res.status}`, data: httpData(res, OPS.isbn) };
   } catch (e) {
     serverError = `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`;
-    if (res?.ok) failure = { msg: "book lookup failed: unreadable answer", exc: errorStack(e), data: httpData(res) };
+    if (res?.ok) failure = { msg: "book lookup failed: unreadable answer", exc: errorStack(e), data: httpData(res, OPS.isbn) };
   }
   const fallback = await (async () => {
     try {
@@ -204,7 +212,7 @@ async function lookupUpc(code, senderUrl) {
     if (res.status === 422) return { ok: false, reason: "invalid", error: "not a valid UPC" };
     if (!res.ok) {
       reportError({ level: "ERROR", logger: "background.upc", msg: `UPC lookup failed: IBP server HTTP ${res.status}`,
-        data: httpData(res) }, senderUrl);
+        data: httpData(res, OPS.upc) }, senderUrl);
       return { ok: false, reason: "unavailable", error: `IBP server HTTP ${res.status}` };
     }
     const b = await res.json();
@@ -221,7 +229,7 @@ async function lookupUpc(code, senderUrl) {
   } catch (e) {
     if (res?.ok) {
       reportError({ level: "ERROR", logger: "background.upc", msg: "UPC lookup failed: unreadable answer",
-        exc: errorStack(e), data: httpData(res) }, senderUrl);
+        exc: errorStack(e), data: httpData(res, OPS.upc) }, senderUrl);
     }
     return {
       ok: false, reason: "unavailable",
@@ -244,7 +252,7 @@ async function recordUpc(code, isbn, senderUrl) {
     if (res.ok) return { ok: true };
     if (res.status !== 409) {
       reportError({ level: "WARNING", logger: "background.upc", msg: `UPC save failed: IBP server HTTP ${res.status}`,
-        data: httpData(res, { upc: code }) }, senderUrl);
+        data: httpData(res, OPS.recordUpc, { upc: code }) }, senderUrl);
     }
     return { ok: false, error: `IBP server HTTP ${res.status}` };
   } catch (e) {
@@ -255,9 +263,10 @@ async function recordUpc(code, isbn, senderUrl) {
 // A book the portal saved, for a package scanned by its TEX label: record it
 // in IBP (POST /api/requests/{code}/portal-registrations), which marks the
 // package's matching book registered or adds it. Never follows a redirect.
-// Returns {ok: true}, or {ok: false, error, retry} (retry: the server
-// couldn't be reached or failed, so trying again later may work; a 4xx
-// refusal won't change).
+// Returns {ok: true}, or {ok: false, error, detail, retry, status} (retry:
+// the server couldn't be reached or failed, so trying again later may work;
+// a 4xx refusal won't change; detail: the server's own reason, from a JSON
+// answer only, never an HTML error page).
 async function postRegistration(api, code, report) {
   try {
     const res = await fetch(`${api}/requests/${encodeURIComponent(code)}/portal-registrations`, {
@@ -269,8 +278,8 @@ async function postRegistration(api, code, report) {
     });
     if (res.ok) return { ok: true };
     const d = await res.json().catch(() => null);
-    const detail = typeof d?.detail === "string" ? d.detail.replace(/\.$/, "") : `IBP server HTTP ${res.status}`;
-    return { ok: false, error: detail, retry: res.status >= 500, status: res.status };
+    const detail = typeof d?.detail === "string" ? d.detail.replace(/\.$/, "") : null;
+    return { ok: false, error: detail ?? `IBP server HTTP ${res.status}`, detail, retry: res.status >= 500, status: res.status };
   } catch (e) {
     return {
       ok: false, retry: true,
@@ -297,6 +306,12 @@ function withPending(fn) {
   return run;
 }
 
+// A failed registration's report data: the server's detail only if it gave
+// one (report.js cuts it short).
+const registrationData = (code, r, extra = {}) => ({
+  package: code, status: r.status, operation: OPS.registration, ...(r.detail ? { detail: r.detail } : {}), ...extra,
+});
+
 async function retryPending(api) {
   await withPending(async (pending) => {
     const keep = [];
@@ -307,7 +322,7 @@ async function retryPending(api) {
       else if (!r.ok) {
         console.warn(`IBP: dropped a queued registration for ${p.code}: ${r.error}`);
         reportError({ level: "ERROR", logger: "background.registration", msg: `dropped a queued book registration: HTTP ${r.status}`,
-          data: { package: p.code, status: r.status, detail: r.error } }, null, p.api);
+          data: registrationData(p.code, r) }, null, p.api);
       }
     }
     return keep;
@@ -323,7 +338,7 @@ async function recordRegistration(code, report, senderUrl) {
     reportError({
       level: "ERROR", logger: "background.registration",
       msg: r.retry ? `book registration failed: HTTP ${r.status}` : `book registration refused: HTTP ${r.status}`,
-      data: { package: code, status: r.status, detail: r.error, queued: r.retry },
+      data: registrationData(code, r, { queued: r.retry }),
     }, senderUrl);
   }
   if (!r.ok && r.retry) {

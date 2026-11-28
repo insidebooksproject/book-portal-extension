@@ -199,6 +199,10 @@ FAIL_REPORTS = [0]
 # number), to try wordings the real portal might use.
 SUCCESS_MESSAGE_DEFAULT = "Submission successful.  Confirmation #: {id}"
 SUCCESS_MESSAGE = [SUCCESS_MESSAGE_DEFAULT]
+# Test hook: the id of the element that holds the portal's message after a
+# submit, to try a portal whose markup changed.
+CONFIRMATION_ID_DEFAULT = "div_shipment_confirmation_message"
+CONFIRMATION_ID = [CONFIRMATION_ID_DEFAULT]
 
 
 def portal_registration(code: str, body) -> tuple[int, dict]:
@@ -359,7 +363,7 @@ def entry(confirmation: str = "", kept: dict | None = None, vendors: list[str] =
         f'<option value="{html.escape(v)}">{html.escape(v)}</option>' for v in vendors
     ) + '<option value="--OTHER--">--OTHER--</option>'
     confirm = (
-        f'<div id="div_shipment_confirmation_message" class="confirm">{html.escape(confirmation)}</div>'
+        f'<div id="{html.escape(CONFIRMATION_ID[0], quote=True)}" class="confirm">{html.escape(confirmation)}</div>'
         if confirmation else ""
     )
     # Markup follows the real page (checked 2026-11-11): label/input rows,
@@ -495,6 +499,7 @@ class Handler(BaseHTTPRequestHandler):
             CLIENT_ERRORS.clear()
             FAIL_REPORTS[0] = 0
             SUCCESS_MESSAGE[0] = SUCCESS_MESSAGE_DEFAULT
+            CONFIRMATION_ID[0] = CONFIRMATION_ID_DEFAULT
             UPC_LEARNED.clear()
             return self.redirect(BASE + "dashboard.action")
         if path in ("/privacy", "/privacy.html"):
@@ -615,6 +620,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/_mock/success-message":
             text = (self.json_body() or {}).get("text")
             SUCCESS_MESSAGE[0] = text[:200] if isinstance(text, str) and text else SUCCESS_MESSAGE_DEFAULT
+            return self.send(b"{}", "application/json")
+        if path == "/api/_mock/confirmation-id":
+            ident = (self.json_body() or {}).get("id")
+            CONFIRMATION_ID[0] = ident[:64] if isinstance(ident, str) and ident else CONFIRMATION_ID_DEFAULT
             return self.send(b"{}", "application/json")
         if path == "/api/_mock/fail-reports":
             FAIL_REPORTS[0] = int((self.json_body() or {}).get("count") or 0)

@@ -164,6 +164,29 @@ function confirmationNumber(text) {
   return m ? m[1] : null;
 }
 
+// What a shipment page load says about the last submit from this tab.
+// submitted: what was remembered at Submit ({tdcj, shown, time, ...}) or
+// null; message: the text of the portal's confirmation message, or null if
+// the page has none; navigation: how the page was reached ("navigate",
+// "reload", "back_forward"). A submit counts as this page's answer if the
+// page arrived by navigation (the portal's redirect, not a reload or Back)
+// within windowMs of it. Returns
+//   "saved":       its answer, with a message that isn't a refusal and whose
+//                  confirmation number (if any) isn't the one shown at Submit;
+//   "unconfirmed": its answer, but with no message at all (the portal's
+//                  markup may have changed), so whether it saved is unknown;
+//   "refused":     any other page with a message after a submit (most likely
+//                  the portal refused it);
+//   null:          no submit to account for.
+function submitOutcome({ submitted, message, navigation, now = Date.now(), windowMs }) {
+  if (!submitted?.tdcj) return null;
+  const answer = now - submitted.time < windowMs && !["reload", "back_forward"].includes(navigation);
+  if (message === null || message === undefined) return answer ? "unconfirmed" : null;
+  const confirmation = confirmationNumber(message);
+  const fresh = confirmation === null || confirmation !== submitted.shown;
+  return answer && !shipmentRefused(message) && fresh ? "saved" : "refused";
+}
+
 // Local date as YYYY-MM-DD for <input type="date">.
 function todayIso(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
@@ -171,5 +194,5 @@ function todayIso(d = new Date()) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { classifyScan, confirmationNumber, shipmentRefused, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
+  module.exports = { classifyScan, confirmationNumber, shipmentRefused, submitOutcome, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10Valid, isbn13Valid, isbn10To13, todayIso };
 }
