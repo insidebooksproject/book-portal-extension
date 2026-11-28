@@ -112,16 +112,20 @@ extension never submits.
 ## Install
 
 Firefox 140 or newer (Firefox for Android 142 or newer). Builds are signed as
-unlisted add-ons on addons.mozilla.org and served from
-<https://bookportal.jstarr.me/firefox/>.
+unlisted add-ons on addons.mozilla.org and served by GitHub Pages from this
+repo's `gh-pages` branch: <https://insidebooksproject.github.io/book-portal-extension/firefox/>.
 
 - The station image (`insidebooksproject/kiosk`, Debian's firefox-esr)
-  force-installs <https://bookportal.jstarr.me/firefox/latest.xpi> by Firefox
+  force-installs
+  <https://insidebooksproject.github.io/book-portal-extension/firefox/latest.xpi> by Firefox
   policy (add-on ID `book-portal-scanner@ibp.jstarr.me`). The old Chromebook
   kiosk (archived `jonkensta/ibp-book-portal-kiosk`) runs Firefox ESR 140.
 - On any other Firefox, open that link and click **Add**.
-- It updates itself from `https://bookportal.jstarr.me/firefox/updates.json`
-  (the manifest's gecko `update_url`).
+- It updates itself from
+  `https://insidebooksproject.github.io/book-portal-extension/firefox/updates.json`
+  (the manifest's gecko `update_url`). Versions up to 0.7.0 still ask the old
+  host, `https://bookportal.jstarr.me/firefox/updates.json`, which offers them
+  the newest build from GitHub Pages.
 - If the scan box doesn't appear, open the extension's options: if site access
   is off it shows a **Grant access** button.
 
@@ -194,11 +198,14 @@ own `/api` instead:
 ## Release
 
 Bump `version` in `manifest.json` and commit it, then run
-`deploy/sign-firefox.sh` (needs `jq`, `rsync`, SSH to jstarr-beelink and an
-unlocked Bitwarden vault for the AMO API keys, item `Mozilla`). It stages the
-extension files, signs them as an unlisted add-on on addons.mozilla.org (AMO
-refuses a version twice), keeps `ibp-book-portal-scanner-<version>.xpi`,
-`latest.xpi` and a regenerated `updates.json` in `web-ext-artifacts/firefox/`
-(gitignored), and rsyncs that folder to
-`jstarr-beelink:/opt/mediaserver/bookportal/firefox/`, which the mock container
-serves at `/firefox/`. No redeploy needed.
+`deploy/sign-firefox.sh` (needs `jq`, push access to this repo and an unlocked
+Bitwarden vault for the AMO API keys, item `Mozilla`). It stages the extension
+files, signs them as an unlisted add-on on addons.mozilla.org (AMO refuses a
+version twice), keeps `ibp-book-portal-scanner-<version>.xpi`, `latest.xpi`
+and a regenerated `updates.json` in `web-ext-artifacts/firefox/` (gitignored),
+and commits those three to the `gh-pages` branch, which GitHub Pages serves
+within a minute or two. Until no install is older than 0.7.1 it also rsyncs
+them to `jstarr-beelink:/opt/mediaserver/bookportal/firefox/` (the old host,
+which those versions ask for updates; needs SSH there, or `LEGACY_HOST=` to
+skip). Builds 0.3.2 to 0.4.0 had API keys inside them and are no longer served
+anywhere.

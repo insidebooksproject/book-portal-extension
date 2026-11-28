@@ -53,7 +53,7 @@
           "none"
         ]
       },
-      "update_url": "https://bookportal.jstarr.me/firefox/updates.json"
+      "update_url": "https://insidebooksproject.github.io/book-portal-extension/firefox/updates.json"
     },
     "gecko_android": {
       "strict_min_version": "142.0"
