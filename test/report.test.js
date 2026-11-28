@@ -1,0 +1,100 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, REPORT_MAX_BYTES } = require("../report.js");
+
+const size = (o) => Buffer.byteLength(JSON.stringify(o));
+
+test("pagePath keeps the path and drops the query and fragment", () => {
+  assert.equal(pagePath("https://bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action?shipment.id=12#x"),
+    "/BookPortal/protected/startShipmentEntry.action");
+  assert.equal(pagePath("not a url"), null);
+  assert.equal(pagePath(undefined), null);
+});
+
+test("buildReport has the shared fields without ts and host", () => {
+  const ev = buildReport(
+    { level: "ERROR", logger: "background.upc", msg: "UPC lookup failed: IBP server HTTP 500", data: { status: 500 } },
+    { version: "0.7.1", pageUrl: "http://localhost:18137/BookPortal/protected/startShipmentEntry.action?novendor=1" },
+  );
+  assert.deepEqual(ev, {
+    level: "ERROR", app: "book-portal-extension", version: "0.7.1", logger: "background.upc",
+    msg: "UPC lookup failed: IBP server HTTP 500",
+    data: { status: 500, url: "/BookPortal/protected/startShipmentEntry.action" },
+  });
+  assert.ok(!("ts" in ev) && !("host" in ev) && !("exc" in ev));
+});
+
+test("buildReport leaves data out when there is none", () => {
+  const ev = buildReport({ level: "WARNING", logger: "background", msg: "x" }, { version: "1" });
+  assert.equal(ev.data, undefined);
+  assert.equal(ev.level, "WARNING");
+});
+
+test("buildReport keeps the body under the server's 16 KiB limit", () => {
+  const big = "é".repeat(20000);
+  const ev = buildReport({ msg: big, exc: big, data: { blob: big } }, { version: "1", pageUrl: "http://x/p?q=1" });
+  assert.ok(size(ev) <= REPORT_MAX_BYTES, `${size(ev)} bytes`);
+  assert.ok(ev.msg.length <= 500);
+  assert.deepEqual(ev.data, { url: "/p" }); // the oversized data is dropped, the path kept
+  const ok = buildReport({ msg: "m", exc: "x".repeat(100000) }, { version: "1" });
+  assert.ok(ok.exc.length <= 8000 && size(ok) <= REPORT_MAX_BYTES);
+});
+
+test("errorStack gives the error's line and its frames", () => {
+  const err = new TypeError("bad thing");
+  const s = errorStack(err);
+  assert.match(s, /^TypeError: bad thing\n/);
+  assert.equal(s.split("\n").filter((l) => /^TypeError/.test(l)).length, 1);
+  // Firefox's stacks are frames only.
+  assert.equal(errorStack({ name: "Error", message: "m", stack: "f@moz-extension://x/a.js:1:2\n" }),
+    "Error: m\nf@moz-extension://x/a.js:1:2");
+  assert.equal(errorStack("thrown string"), "thrown string");
+  assert.equal(errorStack(null), null);
+});
+
+test("reportLimiter lets each message through once a minute", () => {
+  const lim = reportLimiter({ intervalMs: 60000, max: 30 });
+  assert.equal(lim.allow("a", 0), true);
+  assert.equal(lim.allow("a", 1000), false);
+  assert.equal(lim.allow("b", 1000), true);
+  assert.equal(lim.allow("a", 59999), false);
+  assert.equal(lim.allow("a", 60000), true);
+});
+
+test("reportLimiter caps all reports per minute", () => {
+  const lim = reportLimiter({ intervalMs: 60000, max: 3 });
+  assert.deepEqual([1, 2, 3, 4].map((i) => lim.allow(`m${i}`, i)), [true, true, true, false]);
+  assert.equal(lim.allow("m5", 60001), true);
+});
+
+test("reportingGuard reports a throw and rethrows it", () => {
+  const seen = [];
+  const guard = reportingGuard((e) => seen.push(e.message));
+  const f = guard(() => { throw new Error("boom"); });
+  assert.throws(f, /boom/);
+  assert.deepEqual(seen, ["boom"]);
+  assert.equal(guard((a, b) => a + b)(2, 3), 5);
+  assert.deepEqual(seen, ["boom"]);
+});
+
+test("reportingGuard reports a rejected promise, and detach() an unawaited one", async () => {
+  const seen = [];
+  const guard = reportingGuard((e) => seen.push(e.message));
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    guard(async () => { throw new Error("async boom"); })();
+    guard.detach(Promise.reject(new Error("detached")));
+    guard.detach(Promise.resolve(1));
+    guard.detach(undefined);
+    await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    console.error = quiet;
+  }
+  assert.deepEqual(seen.sort(), ["async boom", "detached"]);
+});
+
+test("reportingGuard survives a report function that throws", () => {
+  const guard = reportingGuard(() => { throw new Error("report failed"); });
+  assert.throws(guard(() => { throw new Error("original"); }), /original/);
+});

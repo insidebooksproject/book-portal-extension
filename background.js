@@ -1,5 +1,6 @@
 // Looks up title/author for an ISBN (or a UPC), and the inmate for an old
-// package label, and records books the portal saved in IBP.
+// package label, records books the portal saved in IBP, and sends errors to
+// the IBP server.
 // Runs in the background script because content scripts can't make
 // cross-origin requests.
 //
@@ -37,15 +38,68 @@ async function ibpApi(senderUrl) {
   return `${serverUrl || DEFAULT_SERVER}/api`;
 }
 
+// Errors go to the same IBP server (or the mock's /api) as an event of IBP's
+// shared format (POST /api/client-errors; report.js builds it). Each message
+// goes at most once a minute. A report that fails (no server, an older
+// server without the endpoint, over its limit) is dropped without a word:
+// it must never throw or report itself. Network failures aren't reported
+// (the server can't be reached to take them), nor what the extension
+// handles as normal (a book not found, an unknown UPC or old label).
+const VERSION = chrome.runtime.getManifest().version;
+const limiter = reportLimiter();
+
+// api: the IBP server's API to send it to, if not the one for pageUrl.
+async function sendReport(fields, pageUrl, api = null) {
+  try {
+    if (!limiter.allow(`${fields.level}|${fields.logger}|${fields.msg}`)) return;
+    const body = JSON.stringify(buildReport(fields, { version: VERSION, pageUrl }));
+    await fetch(`${api ?? await ibpApi(pageUrl)}/client-errors`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (_) {
+    // dropped: see above
+  }
+}
+
+function reportError(fields, pageUrl, api = null) {
+  sendReport(fields, pageUrl, api);
+}
+
+// An IBP server answer the extension doesn't expect (a 5xx, an odd status,
+// or a body it can't read), for the report's data.
+const httpData = (res, extra = {}) => ({ ...extra, status: res.status });
+
+// Uncaught errors in the background script itself.
+self.addEventListener("error", (e) => {
+  reportError({ level: "ERROR", logger: "background", msg: `uncaught: ${e.message}`, exc: errorStack(e.error) });
+});
+self.addEventListener("unhandledrejection", (e) => {
+  const err = e.reason;
+  reportError({
+    level: "ERROR", logger: "background",
+    msg: `unhandled rejection: ${err?.message ?? String(err)}`, exc: errorStack(err),
+  });
+});
+
 // Old package labels carry only the legacy request ID; ibp-backend maps it to
 // the inmate. Returns {ok: true, inmate} (inmate null if there is no such request; only
 // the fields legacyLabelResult needs) or {ok: false, error}.
 async function lookupLegacy(requestId, senderUrl) {
   const url = `${await ibpApi(senderUrl)}/inmates/by-request/${encodeURIComponent(requestId)}`;
+  let res;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.status === 404) return { ok: true, inmate: null };
-    if (!res.ok) return { ok: false, error: `IBP server HTTP ${res.status}` };
+    if (!res.ok) {
+      reportError({ level: "ERROR", logger: "background.legacy", msg: `old label lookup failed: IBP server HTTP ${res.status}`,
+        data: httpData(res) }, senderUrl);
+      return { ok: false, error: `IBP server HTTP ${res.status}` };
+    }
     const d = await res.json();
     const req = (d.requests || []).find((r) => r.request_id === requestId);
     return {
@@ -56,6 +110,10 @@ async function lookupLegacy(requestId, senderUrl) {
       },
     };
   } catch (e) {
+    if (res?.ok) {
+      reportError({ level: "ERROR", logger: "background.legacy", msg: "old label lookup failed: unreadable answer",
+        exc: errorStack(e), data: httpData(res) }, senderUrl);
+    }
     return { ok: false, error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})` };
   }
 }
@@ -75,8 +133,12 @@ const SOURCE_NAMES = {
 // gets a longer timeout than the legacy label lookup.
 async function lookupIsbn(isbn, senderUrl) {
   let serverError;
+  // An IBP server failure worth reporting, once we know whether Open Library
+  // covered for it (a WARNING) or the volunteer was told (an ERROR).
+  let failure = null;
+  let res;
   try {
-    const res = await fetch(`${await ibpApi(senderUrl)}/books/${encodeURIComponent(isbn)}`, {
+    res = await fetch(`${await ibpApi(senderUrl)}/books/${encodeURIComponent(isbn)}`, {
       signal: AbortSignal.timeout(20000),
     });
     if (res.status === 404) return { ok: false, error: "not found" };
@@ -94,18 +156,27 @@ async function lookupIsbn(isbn, senderUrl) {
       };
     }
     serverError = `IBP server HTTP ${res.status}`;
+    failure = { msg: `book lookup failed: IBP server HTTP ${res.status}`, data: httpData(res) };
   } catch (e) {
     serverError = `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`;
+    if (res?.ok) failure = { msg: "book lookup failed: unreadable answer", exc: errorStack(e), data: httpData(res) };
   }
-  try {
-    const book = await openLibrary(isbn);
-    if (book?.title) {
-      return { ok: true, book: { ...book, source: `${book.source}; ${serverError}`, confidence: null } };
+  const fallback = await (async () => {
+    try {
+      const book = await openLibrary(isbn);
+      if (book?.title) {
+        return { ok: true, book: { ...book, source: `${book.source}; ${serverError}`, confidence: null } };
+      }
+      return { ok: false, error: `${serverError}; not found on Open Library` };
+    } catch (e) {
+      return { ok: false, error: `${serverError}; ${e.message || e}` };
     }
-    return { ok: false, error: `${serverError}; not found on Open Library` };
-  } catch (e) {
-    return { ok: false, error: `${serverError}; ${e.message || e}` };
+  })();
+  if (failure) {
+    reportError({ level: fallback.ok ? "WARNING" : "ERROR", logger: "background.isbn", ...failure,
+      msg: fallback.ok ? `${failure.msg}; used Open Library` : failure.msg }, senderUrl);
   }
+  return fallback;
 }
 
 // Some mass-market paperbacks carry only a retail UPC (+ add-on) on the
@@ -116,8 +187,9 @@ async function lookupIsbn(isbn, senderUrl) {
 // "unavailable" (server unreachable or failing). No Open Library fallback: it
 // doesn't know UPCs.
 async function lookupUpc(code, senderUrl) {
+  let res;
   try {
-    const res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
+    res = await fetch(`${await ibpApi(senderUrl)}/books/upc/${encodeURIComponent(code)}`, {
       signal: AbortSignal.timeout(20000),
     });
     if (res.status === 404) {
@@ -130,7 +202,11 @@ async function lookupUpc(code, senderUrl) {
       return { ok: false, reason: "notfound", error: "no ISBN known" };
     }
     if (res.status === 422) return { ok: false, reason: "invalid", error: "not a valid UPC" };
-    if (!res.ok) return { ok: false, reason: "unavailable", error: `IBP server HTTP ${res.status}` };
+    if (!res.ok) {
+      reportError({ level: "ERROR", logger: "background.upc", msg: `UPC lookup failed: IBP server HTTP ${res.status}`,
+        data: httpData(res) }, senderUrl);
+      return { ok: false, reason: "unavailable", error: `IBP server HTTP ${res.status}` };
+    }
     const b = await res.json();
     return {
       ok: true,
@@ -143,6 +219,10 @@ async function lookupUpc(code, senderUrl) {
       },
     };
   } catch (e) {
+    if (res?.ok) {
+      reportError({ level: "ERROR", logger: "background.upc", msg: "UPC lookup failed: unreadable answer",
+        exc: errorStack(e), data: httpData(res) }, senderUrl);
+    }
     return {
       ok: false, reason: "unavailable",
       error: `can't reach the IBP server (${e.name === "TimeoutError" ? "timed out" : e.message || e})`,
@@ -162,6 +242,10 @@ async function recordUpc(code, isbn, senderUrl) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) return { ok: true };
+    if (res.status !== 409) {
+      reportError({ level: "WARNING", logger: "background.upc", msg: `UPC save failed: IBP server HTTP ${res.status}`,
+        data: httpData(res, { upc: code }) }, senderUrl);
+    }
     return { ok: false, error: `IBP server HTTP ${res.status}` };
   } catch (e) {
     return { ok: false, error: `can't reach the IBP server (${e.message || e})` };
@@ -186,7 +270,7 @@ async function postRegistration(api, code, report) {
     if (res.ok) return { ok: true };
     const d = await res.json().catch(() => null);
     const detail = typeof d?.detail === "string" ? d.detail.replace(/\.$/, "") : `IBP server HTTP ${res.status}`;
-    return { ok: false, error: detail, retry: res.status >= 500 };
+    return { ok: false, error: detail, retry: res.status >= 500, status: res.status };
   } catch (e) {
     return {
       ok: false, retry: true,
@@ -220,7 +304,11 @@ async function retryPending(api) {
       if (p.api !== api) { keep.push(p); continue; }
       const r = await postRegistration(p.api, p.code, p.report);
       if (!r.ok && r.retry) keep.push(p);
-      else if (!r.ok) console.warn(`IBP: dropped a queued registration for ${p.code}: ${r.error}`);
+      else if (!r.ok) {
+        console.warn(`IBP: dropped a queued registration for ${p.code}: ${r.error}`);
+        reportError({ level: "ERROR", logger: "background.registration", msg: `dropped a queued book registration: HTTP ${r.status}`,
+          data: { package: p.code, status: r.status, detail: r.error } }, null, p.api);
+      }
     }
     return keep;
   });
@@ -229,6 +317,15 @@ async function retryPending(api) {
 async function recordRegistration(code, report, senderUrl) {
   const api = await ibpApi(senderUrl);
   const r = await postRegistration(api, code, report);
+  // The volunteer is told it wasn't recorded: an error, unless the server
+  // couldn't be reached (then it can't take the report either).
+  if (!r.ok && r.status) {
+    reportError({
+      level: "ERROR", logger: "background.registration",
+      msg: r.retry ? `book registration failed: HTTP ${r.status}` : `book registration refused: HTTP ${r.status}`,
+      data: { package: code, status: r.status, detail: r.error, queued: r.retry },
+    }, senderUrl);
+  }
   if (!r.ok && r.retry) {
     await withPending(async (pending) => [...pending, { api, code, report, time: Date.now() }]);
     return { ok: false, error: r.error, queued: true };
@@ -238,28 +335,38 @@ async function recordRegistration(code, report, senderUrl) {
   return r.ok ? { ok: true } : { ok: false, error: r.error };
 }
 
+const HANDLERS = {
+  lookupIsbn: (msg, senderUrl) => lookupIsbn(msg.isbn, senderUrl),
+  lookupUpc: (msg, senderUrl) => lookupUpc(msg.code, senderUrl),
+  recordUpc: (msg, senderUrl) => recordUpc(msg.code, msg.isbn, senderUrl),
+  recordRegistration: (msg, senderUrl) => recordRegistration(msg.code, msg.report, senderUrl),
+  lookupLegacy: (msg, senderUrl) => lookupLegacy(msg.requestId, senderUrl),
+};
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const senderUrl = sender.url || sender.tab?.url;
-  if (msg?.type === "lookupIsbn") {
-    lookupIsbn(msg.isbn, senderUrl).then(sendResponse);
-    return true; // async response
+  // A content script's error ({level, logger, msg, exc, data}), sent on to
+  // the IBP server. No answer.
+  if (msg?.type === "reportError") {
+    if (msg.event && typeof msg.event.msg === "string") {
+      const { level, logger, msg: text, exc, data } = msg.event;
+      reportError({ level: level === "WARNING" ? "WARNING" : "ERROR", logger, msg: text, exc, data }, senderUrl);
+    }
+    return false;
   }
-  if (msg?.type === "lookupUpc") {
-    lookupUpc(msg.code, senderUrl).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "recordUpc") {
-    recordUpc(msg.code, msg.isbn, senderUrl).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "recordRegistration") {
-    recordRegistration(msg.code, msg.report, senderUrl).then(sendResponse);
-    return true;
-  }
-  if (msg?.type === "lookupLegacy") {
-    lookupLegacy(msg.requestId, senderUrl).then(sendResponse);
-    return true;
-  }
+  const handler = Object.hasOwn(HANDLERS, msg?.type) ? HANDLERS[msg.type] : null;
+  if (!handler) return false;
+  // A handler that throws is reported, and the caller gets {ok: false}
+  // rather than no answer.
+  Promise.resolve()
+    .then(() => handler(msg, senderUrl))
+    .catch((e) => {
+      reportError({ level: "ERROR", logger: "background", msg: `${msg.type} failed: ${e?.message ?? e}`,
+        exc: errorStack(e) }, senderUrl);
+      return { ok: false, error: String(e?.message || e) };
+    })
+    .then(sendResponse);
+  return true; // async response
 });
 
 // Versions before 0.5 kept lookup API keys in local storage (from the options

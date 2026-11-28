@@ -13,6 +13,7 @@ import puppeteer from "puppeteer-core";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const port = Number(process.env.E2E_PORT) || 18137;
 const server = spawn("python3", [root + "mock-portal/server.py", "--port", String(port)], { stdio: "inherit" });
+process.on("exit", () => server.kill()); // also when an assertion fails
 await new Promise((r) => setTimeout(r, 800));
 const manifest = JSON.parse(readFileSync(root + "manifest.json", "utf8"));
 const addonId = manifest.browser_specific_settings.gecko.id;
@@ -408,6 +409,36 @@ assert.deepEqual(await page.evaluate(() => ({
   warning: document.getElementById("ibp-scan-warning").checkVisibility(),
 })), { vendorRow: true, vendor: "", dateRow: false, warning: true });
 assert.match(await page.$eval("#ibp-scan-warning", (e) => e.textContent), /no longer has “Inside Book Project”/);
+// Errors: the failures shown above that aren't normal handling went to the
+// (mock) IBP server's /api/client-errors, once each, in the shared format,
+// with the page's path (no query) and no inmate names. Books, UPCs and old
+// labels that weren't found, and scans that aren't barcodes, sent nothing.
+const expectedErrors = [
+  ["ERROR", "background.upc", "UPC lookup failed: IBP server HTTP 500"],
+  ["ERROR", "background.registration", "book registration failed: HTTP 503"],
+  ["WARNING", "content", "portal didn't confirm the shipment"],
+  ["ERROR", "content", "not recorded in IBP: the portal's message shows no confirmation number"],
+  ["ERROR", "content", "portal vendor list has no \"Inside Book Project\""],
+];
+const clientErrors = async () => (await fetch(`http://localhost:${port}/api/_mock/client-errors`)).json();
+for (let i = 0; (await clientErrors()).length < expectedErrors.length; i++) {
+  assert.ok(i < 50, "the error reports must reach the server");
+  await new Promise((r) => setTimeout(r, 100));
+}
+await new Promise((r) => setTimeout(r, 300)); // and nothing more
+const reports = await clientErrors();
+assert.deepEqual(reports.map((r) => [r.level, r.logger, r.msg]), expectedErrors);
+for (const r of reports) {
+  assert.equal(r.app, "book-portal-extension");
+  assert.equal(r.version, manifest.version);
+  // The refused submit's page is the portal's POST answer.
+  assert.equal(r.data.url, `/BookPortal/protected/${r === reports[2] ? "submit" : "start"}ShipmentEntry.action`);
+  assert.ok(!("host" in r));
+}
+assert.deepEqual(reports[1].data, { package: "TEX-03456789-4", status: 503, detail: "Service unavailable", queued: true,
+  url: "/BookPortal/protected/startShipmentEntry.action" });
+assert.equal(reports[2].data.refused, true);
+assert.doesNotMatch(JSON.stringify(reports), /DOE|ROE|SMITH/);
 // Options: a saved server address (here the mock) is where the options
 // page's test lookup goes. Firefox asks for http://localhost:<port>/* even
 // though the manifest has http://localhost/* (it doesn't count as covering a

@@ -109,6 +109,38 @@ extension never submits.
   back to the scan box for what's missing. A short TDCJ # typed there gets
   its leading zeros.
 
+## Errors
+
+The extension sends its errors to the IBP server
+(`POST /api/client-errors`, IBP's shared event format: `app`
+`book-portal-extension`, the manifest's `version`, `level`, `logger`, `msg`,
+`exc` with the JavaScript stack, and `data.url` with the page's path, no
+query string); the server adds the time and the station's address, and
+writes them to `/srv/ibp/logs/client-errors.jsonl` for the weekly error
+digest (meta repo, `docs/error-reporting.md`). The background script sends
+them; the content script passes its own on with `runtime.sendMessage`.
+
+- **Reported:** uncaught errors in either script (Firefox doesn't pass a
+  content script's to the page's error events, so each listener is wrapped,
+  `reportingGuard` in `report.js`), and the failures the volunteer is shown
+  that aren't normal handling: an IBP server answer it didn't expect (a 5xx
+  or a body it can't read) to a book, UPC or old-label lookup (a WARNING if
+  Open Library covered for it), a book registration the server refused or
+  failed (and a queued one dropped), a success message with no confirmation
+  number, a vendor list without Inside Book Project, Search Inmate staying
+  disabled with fields that should pass, and the shipment page missing its
+  form fields. A shipment the portal didn't confirm is a WARNING; a failed
+  UPC save (not shown) is one too.
+- **Not reported:** what it handles as normal (a book, UPC or old label not
+  found, a federal or tossed package, a scan that isn't a barcode, a short
+  title typed by hand) and network failures (the server can't be reached to
+  take them).
+- **Limits:** each message goes once a minute at most, and 30 reports a
+  minute in all. A report that fails (no server, a server older than the
+  endpoint answering 404, over its limits) is dropped silently; reporting
+  never throws or reports itself. Messages name no inmate: a package goes by
+  its code in `data.package`.
+
 ## Install
 
 Firefox 140 or newer (Firefox for Android 142 or newer). Builds are signed as
@@ -141,7 +173,8 @@ options, and any set by browser policy can be removed.
 ## Development
 
 `npm test` runs the `scan.js` tests (ISBN/UPC/TDCJ parsing, confirmation
-numbers). `npm install && npm run e2e` starts the mock portal and drives the
+numbers) and the `report.js` ones (error report format, size and rate
+limits). `npm install && npm run e2e` starts the mock portal and drives the
 extension (installed as a temporary add-on) through a whole shipment in
 headless Firefox (needs `/usr/bin/firefox` or `$FIREFOX`). To test on Firefox
 ESR 140 (the minimum, as on the old Chromebook kiosk), download one with
@@ -194,6 +227,9 @@ own `/api` instead:
   those ending in 000; ...999 is federal and ...998 tossed.
 - `/api/requests/<code>/portal-registrations`: kept in memory, reset with the
   demo.
+- `/api/client-errors`: the extension's error reports, kept in memory (the
+  last 200; `GET /api/_mock/client-errors` lists them, as the e2e test
+  checks), reset with the demo.
 
 ## Release
 

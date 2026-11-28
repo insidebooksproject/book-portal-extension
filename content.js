@@ -5,7 +5,29 @@
 // it presses the portal's own "Search Inmate". The volunteer checks the
 // inmate dialog and clicks "Submit Shipment for Inmate" themselves.
 
-(() => {
+// Errors go to the background script, which sends them to the IBP server
+// (POST /api/client-errors) and drops what it can't send. Every failure the
+// volunteer is shown that isn't normal handling (a book not found, a scan
+// that isn't a barcode, an unknown old label) is reported, as are uncaught
+// errors: Firefox doesn't pass a content script's to the page's error
+// events, so each listener is wrapped in guard(), and async calls that
+// aren't awaited in detach(). Messages name no inmate; a package goes by its
+// code in data.
+function reportError(level, msg, { exc = null, data = null } = {}) {
+  try {
+    chrome.runtime.sendMessage({ type: "reportError", event: { level, logger: "content", msg, exc, data } })
+      .catch(() => {});
+  } catch {
+    // the extension was reloaded or removed: nowhere to send it
+  }
+}
+const guard = reportingGuard((err) => {
+  const what = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  reportError("ERROR", `uncaught: ${what}`, { exc: errorStack(err) });
+});
+const detach = guard.detach;
+
+guard(() => {
   const VENDOR = "Inside Book Project";
   const MAXLEN = 100; // portal's title/author maxlength
   // Titles with no ISBN that IBP sends often: each gets a button that fills
@@ -25,7 +47,16 @@
   const sidEl = $("sid");
   const tdcjEl = $("tdcj");
   const searchBtn = $("button_search_inmate");
-  if (!titleEl || !authorEl || !vendorEl || !tdcjEl || !searchBtn) return;
+  if (!titleEl || !authorEl || !vendorEl || !tdcjEl || !searchBtn) {
+    // The scripts run on every protected page, but the shipment page (also
+    // the one a refused submit answers with) must have the form.
+    if (/ShipmentEntry\.action$/.test(location.pathname)) {
+      const ids = { bookTitle: titleEl, bookAuthor: authorEl, bookVendor: vendorEl, tdcj: tdcjEl, button_search_inmate: searchBtn };
+      reportError("ERROR", "shipment form fields missing: the portal's page may have changed",
+        { data: { missing: Object.keys(ids).filter((k) => !ids[k]) } });
+    }
+    return;
+  }
 
   let haveBook = false;
   let haveInmate = false;
@@ -193,6 +224,7 @@
         "fill in Vendor. Pick the vendor by hand in the Vendor field, and tell whoever looks after " +
         "the IBP scanner extension.";
       warning.classList.remove("ibp-hidden");
+      reportError("ERROR", `portal vendor list has no "${VENDOR}"`);
     }
     // The page blocks typing in the date field; setting .value works.
     if (dateEl) {
@@ -224,6 +256,12 @@
       if (seq !== searchSeq || !(haveBook && haveInmate)) return; // superseded or cleared
     }
     if (searchBtn.disabled) {
+      // Fields that should pass the portal's checks (a short title typed by
+      // hand is the volunteer's to fix) mean the portal's checks changed.
+      const len = (el) => el.value.trim().length;
+      const valid = [titleEl, authorEl].every((el) => len(el) >= 3 && len(el) <= MAXLEN) &&
+        /^\d{8}$/.test(tdcjEl.value.trim()) && vendorEl.value !== "";
+      if (valid) reportError("ERROR", "portal didn't enable Search Inmate for valid fields");
       status("The portal hasn't enabled “Search Inmate”. Check the fields: title and author need " +
         "at least 3 characters, and the TDCJ # 8 digits.", "error");
       return;
@@ -264,7 +302,7 @@
     const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
     status(`Book: ${res.book.title} (${res.book.source}).${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
     if (learnUpc) recordUpc(learnUpc, isbn);
-    maybeSearch();
+    detach(maybeSearch());
   }
 
   // Save a UPC's ISBN on the server, in the background: whatever happens,
@@ -322,7 +360,7 @@
     const unsure = bookCheck ? ` ${LOW_CHECK.text}` : "";
     status(`Book: ${res.book.title} (${res.book.source}), found from UPC ${code} as ISBN ${res.isbn}.` +
       `${unsure}${haveInmate ? "" : " Now scan the package label."}`, "ok");
-    maybeSearch();
+    detach(maybeSearch());
   }
 
   function handleTdcj(tdcj, label = `TDCJ # ${tdcj}`, code = null) {
@@ -333,7 +371,7 @@
     setValue(tdcjEl, tdcj);
     haveInmate = true;
     status(`${label}${haveBook ? "" : ". Now scan the ISBN."}`, "ok");
-    maybeSearch();
+    detach(maybeSearch());
   }
 
   // Old package label: ask the IBP server which inmate the request was for.
@@ -373,7 +411,7 @@
     return true;
   }
 
-  input.addEventListener("keydown", (e) => {
+  input.addEventListener("keydown", guard((e) => {
     if (e.key !== "Enter") {
       if (e.key.length === 1) keyTimes.push(performance.now());
       return;
@@ -385,14 +423,14 @@
     keyTimes = [];
     input.value = "";
     const scan = classifyScan(raw, { scanned });
-    if (scan.kind === "isbn") handleIsbn(scan.isbn);
+    if (scan.kind === "isbn") detach(handleIsbn(scan.isbn));
     else if (scan.kind === "tdcj") handleTdcj(scan.tdcj, undefined, scan.code ?? null);
-    else if (scan.kind === "legacy") handleLegacy(scan.requestId);
-    else if (scan.kind === "upc") handleUpc(scan);
+    else if (scan.kind === "legacy") detach(handleLegacy(scan.requestId));
+    else if (scan.kind === "upc") detach(handleUpc(scan));
     else if (scan.reason !== "empty") status(`“${raw.trim()}”: ${scan.reason}.`, "error");
-  });
+  }));
 
-  panel.querySelector("#ibp-scan-clear").addEventListener("click", () => {
+  panel.querySelector("#ibp-scan-clear").addEventListener("click", guard(() => {
     lookupSeq++;
     legacySeq++;
     pendingUpc = null;
@@ -403,11 +441,11 @@
     for (const el of [titleEl, authorEl, sidEl, tdcjEl]) if (el) setValue(el, "");
     status("");
     input.focus();
-  });
+  }));
 
   // A preset button (a title with no ISBN) fills it in as the book.
   for (const preset of PRESETS) {
-    panel.querySelector(`#${preset.id}`).addEventListener("click", () => {
+    panel.querySelector(`#${preset.id}`).addEventListener("click", guard(() => {
       lookupSeq++; // a pending book lookup must not overwrite it
       pendingUpc = null;
       bookCheck = null;
@@ -418,20 +456,20 @@
       status(`Book: ${preset.title} (${preset.author}).` +
         `${haveInmate ? "" : " Now scan the package label."}`, "ok");
       input.focus();
-      maybeSearch();
-    });
+      detach(maybeSearch());
+    }));
   }
 
   // Hand-typed title or TDCJ # also count.
-  titleEl.addEventListener("input", (e) => {
+  titleEl.addEventListener("input", guard((e) => {
     haveBook = titleEl.value.trim() !== "";
     if (e.isTrusted) bookCheck = null; // typed by the volunteer, not set by a lookup
-  });
-  tdcjEl.addEventListener("input", (e) => {
+  }));
+  tdcjEl.addEventListener("input", guard((e) => {
     haveInmate = tdcjEl.value.trim() !== "";
     if (e.isTrusted) sameInmate = packageCode = null; // typed by the volunteer
     renderHistory();
-  });
+  }));
 
   // The history table: rows for the TDCJ # in the form are highlighted.
   function renderHistory() {
@@ -478,7 +516,7 @@
   // The panel's buttons are for the mouse; Tab skips them.
   for (const b of panel.querySelectorAll("button")) b.tabIndex = -1;
   const dialogOpen = () => [...document.querySelectorAll("dialog")].some((d) => d.open);
-  document.addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", guard((e) => {
     if (dialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === "Tab") {
       const order = tabOrder();
@@ -490,32 +528,32 @@
       e.preventDefault();
       input.focus();
     }
-  }, true);
+  }), true);
 
   // Enter in Title, Author or TDCJ # (after fixing one by hand) carries on:
   // with the book and inmate in it searches, otherwise it goes back to the
   // scan box for what's missing. A short TDCJ # gets its leading zeros.
   for (const el of [titleEl, authorEl, tdcjEl]) {
-    el.addEventListener("keydown", (e) => {
+    el.addEventListener("keydown", guard((e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
       const typed = tdcjEl.value.trim();
       if (el === tdcjEl && /^\d{1,7}$/.test(typed)) setValue(tdcjEl, typed.padStart(8, "0"));
       if (haveBook && haveInmate) {
-        maybeSearch();
+        detach(maybeSearch());
         return;
       }
       input.focus();
       status(haveBook ? "Now scan the package label." : haveInmate ? "Now scan the ISBN." :
         "Scan the ISBN and the package label.");
-    });
+    }));
   }
 
   // After a dialog closes (submit reloads the page; cancel doesn't), go back
   // to the scan box.
   for (const id of ["dialog_inmate_detail", "dialog_no_inmate_found"]) {
-    $(id)?.addEventListener("close", () => input.focus());
+    $(id)?.addEventListener("close", guard(() => input.focus()));
   }
 
   // The portal leaves focus on Cancel when the inmate dialog opens. Move it to
@@ -561,7 +599,7 @@
     if (buttonRow !== detail) buttonRow.before(bookBox);
     else submitBtn.before(bookBox);
 
-    new MutationObserver(() => {
+    new MutationObserver(guard(() => {
       if (!detail.open) return;
       const tdcj = tdcjEl.value.trim();
       const dup = sessionHistory().find((h) => h.tdcj === tdcj && sameTitle(h.title, titleEl.value));
@@ -580,13 +618,13 @@
           "If this book is from another package, press Cancel and scan its label.";
       }
       setTimeout(() => submitBtn.focus(), 0); // after the page's own focus()
-    }).observe(detail, { attributes: true, attributeFilter: ["open"] });
+    })).observe(detail, { attributes: true, attributeFilter: ["open"] });
 
     // Remember what's being submitted, for the carry-over after the reload
     // and to record the book in IBP once the portal confirms it. `shown` is
     // the confirmation number already on the page (from the last submit), so
     // only a new one counts.
-    submitBtn.addEventListener("click", () => {
+    submitBtn.addEventListener("click", guard(() => {
       const tdcj = tdcjEl.value.trim();
       if (tdcj) {
         writeSession(SUBMITTING_KEY, {
@@ -595,13 +633,13 @@
           shown: shownConfirmation(), time: Date.now(),
         });
       }
-    }, true);
+    }), true);
 
     // A barcode scanned while the dialog is open ends in Enter, which would
     // submit without anyone checking the inmate. Scanners type a burst of keys
     // a few ms apart; ignore an Enter that arrives right after other keys.
     let lastKey = 0;
-    detail.addEventListener("keydown", (e) => {
+    detail.addEventListener("keydown", guard((e) => {
       const now = performance.now();
       if (e.key === "Enter" && now - lastKey < 100) {
         e.preventDefault();
@@ -609,7 +647,7 @@
         status("Ignored a scan while the inmate dialog was open: check the inmate, then press Enter or click Submit.", "error");
       }
       if (e.key.length === 1) lastKey = now;
-    }, true);
+    }), true);
   }
 
   // After a submit the portal reloads with the last book's title and author
@@ -670,14 +708,20 @@
       "Scan the next book, or the next package's label.";
     status(carried, "ok");
     if (submitted.code && confirmation) {
-      recordInIbp(submitted, confirmation, carried);
+      detach(recordInIbp(submitted, confirmation, carried));
     } else if (submitted.code) {
+      reportError("ERROR", "not recorded in IBP: the portal's message shows no confirmation number",
+        { data: { package: submitted.code } });
       status(`${carried} Not recorded in IBP for package ${submitted.code}: the portal's message shows no ` +
         "confirmation number. Tell whoever looks after the IBP scanner extension.", "error");
     }
   } else {
     writeSession(LAST_KEY, null);
     if (submitted?.tdcj && message !== null) {
+      // Most likely the portal refused it (its own checks), but its wording
+      // may have changed: a warning, with no text from the message.
+      reportError("WARNING", "portal didn't confirm the shipment",
+        { data: { refused: shipmentRefused(message), package: submitted.code ?? null } });
       status("The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.", "error");
     }
   }

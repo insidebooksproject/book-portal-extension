@@ -2,7 +2,7 @@
   "name": "ibp-book-portal-extension",
   "private": true,
   "scripts": {
-    "test": "node --test test/scan.test.js",
+    "test": "node --test test/scan.test.js test/report.test.js",
     "e2e": "node test/e2e.mjs",
     "mock": "python3 mock-portal/server.py"
   },

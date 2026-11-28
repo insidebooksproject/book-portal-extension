@@ -5,6 +5,7 @@
   "description": "Scan an ISBN and a TDCJ number to fill the TDCJ Book Portal's Add New Shipment form.",
   "background": {
     "scripts": [
+      "report.js",
       "background.js"
     ]
   },
@@ -27,6 +28,7 @@
       ],
       "js": [
         "scan.js",
+        "report.js",
         "content.js"
       ],
       "css": [
