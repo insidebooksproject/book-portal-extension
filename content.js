@@ -681,21 +681,19 @@ guard(() => {
 
   // Right after a successful submit (not on a later reload), carry the inmate
   // over to the next book, and record the book in IBP if it came with a
-  // package label. A submit counts as saved if the page arrived by
-  // navigation (the portal's redirect, not a reload or Back) within
-  // SUBMIT_WINDOW_MS of it and shows a message that isn't a refusal; a
-  // confirmation number in it must not be the one showing at Submit. The
-  // book is recorded in IBP only with a confirmation number: if the portal's
-  // wording ever hides it, the shipment still counts here, as it always has.
+  // package label (submitOutcome in scan.js decides). The book is recorded
+  // in IBP only with a confirmation number: if the portal's wording ever
+  // hides it, the shipment still counts here, as it always has. If the page
+  // that answers a submit has no confirmation message at all, whether the
+  // portal saved it is unknown: nothing is recorded or carried over, and the
+  // volunteer is told to check.
   const submitted = readSession(SUBMITTING_KEY);
   writeSession(SUBMITTING_KEY, null);
   const message = $("div_shipment_confirmation_message")?.textContent ?? null;
   const confirmation = confirmationNumber(message);
   const navigation = performance.getEntriesByType?.("navigation")?.[0]?.type;
-  const saved = submitted?.tdcj && message !== null && !shipmentRefused(message) &&
-    (confirmation === null || confirmation !== submitted.shown) &&
-    Date.now() - submitted.time < SUBMIT_WINDOW_MS && !["reload", "back_forward"].includes(navigation);
-  if (saved) {
+  const outcome = submitOutcome({ submitted, message, navigation, windowMs: SUBMIT_WINDOW_MS });
+  if (outcome === "saved") {
     const last = readSession(LAST_KEY);
     const count = last?.tdcj === submitted.tdcj ? last.count + 1 : 1;
     writeSession(HISTORY_KEY, [submitted, ...sessionHistory()].slice(0, HISTORY_MAX));
@@ -717,12 +715,21 @@ guard(() => {
     }
   } else {
     writeSession(LAST_KEY, null);
-    if (submitted?.tdcj && message !== null) {
+    if (outcome === "refused") {
       // Most likely the portal refused it (its own checks), but its wording
       // may have changed: a warning, with no text from the message.
       reportError("WARNING", "portal didn't confirm the shipment",
         { data: { refused: shipmentRefused(message), package: submitted.code ?? null } });
       status("The portal didn't confirm that shipment (see its message), so nothing was recorded in IBP.", "error");
+    } else if (outcome === "unconfirmed") {
+      // No inmate data: whether a package label came with it, and whether
+      // the page is the portal's redirect after a save (?shipment.id=).
+      reportError("ERROR", "portal confirmation not found after submit", {
+        data: { withPackage: Boolean(submitted.code), redirected: /[?&]shipment\.id=/.test(location.search) },
+      });
+      status("Couldn't tell whether the portal saved that shipment" +
+        (submitted.code ? ", so it wasn't recorded in IBP" : "") +
+        ". Check the portal's shipment list, and tell whoever looks after the IBP scanner extension.", "error");
     }
   }
   renderHistory();

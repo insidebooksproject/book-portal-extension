@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyScan, confirmationNumber, shipmentRefused, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
+const { classifyScan, confirmationNumber, shipmentRefused, submitOutcome, upcValid, upcCode, upcLearnable, legacyLabelResult, LEGACY_MAX_REQUEST_ID, LEGACY_RECENT_MIN, isbn10To13, todayIso } = require("../scan.js");
 
 test("ISBN-13 passes through", () => {
   assert.deepEqual(classifyScan("9780306406157"), { kind: "isbn", isbn: "9780306406157" });
@@ -129,4 +129,28 @@ test("the confirmation number is read only from a success message", () => {
   assert.ok(!shipmentRefused(null));
   assert.equal(confirmationNumber(""), null);
   assert.equal(confirmationNumber(null), null);
+});
+
+test("submitOutcome tells a saved, refused or unconfirmed submit apart", () => {
+  const now = 1_000_000;
+  const windowMs = 600_000;
+  const submitted = { tdcj: "01234567", shown: "41", time: now - 5000, code: "TEX-01234567-1" };
+  const outcome = (over) => submitOutcome({ submitted, navigation: "navigate", now, windowMs, ...over });
+  assert.equal(outcome({ message: "Submission successful.  Confirmation #: 42" }), "saved");
+  assert.equal(outcome({ message: "Your shipment was saved." }), "saved");
+  assert.equal(outcome({ message: "Shipment NOT saved: missing title or inmate." }), "refused");
+  // The number already showing at Submit is the last shipment's, not this one's.
+  assert.equal(outcome({ message: "Submission successful.  Confirmation #: 41" }), "refused");
+  assert.equal(outcome({ message: "Submission successful.  Confirmation #: 42", navigation: "reload" }), "refused");
+  // No confirmation message at all on the submit's answer: unknown.
+  assert.equal(outcome({ message: null }), "unconfirmed");
+  assert.equal(outcome({ message: undefined }), "unconfirmed");
+  // ... but not on a reload, a Back, or a page long after the submit.
+  assert.equal(outcome({ message: null, navigation: "reload" }), null);
+  assert.equal(outcome({ message: null, navigation: "back_forward" }), null);
+  assert.equal(outcome({ message: null, now: now + windowMs }), null);
+  assert.equal(outcome({ message: "Submission successful.  Confirmation #: 42", now: now + windowMs }), "refused");
+  // No submit, or one with no TDCJ #: nothing to account for.
+  assert.equal(submitOutcome({ submitted: null, message: null, navigation: "navigate", now, windowMs }), null);
+  assert.equal(submitOutcome({ submitted: { time: now }, message: "x", navigation: "navigate", now, windowMs }), null);
 });

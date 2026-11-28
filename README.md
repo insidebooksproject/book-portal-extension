@@ -69,6 +69,10 @@ extension never submits.
   navigation (not a reload or Back), within 10 minutes, and shows a message
   that isn't a refusal; a confirmation number in it must be a new one. After
   a "Shipment NOT saved" message the status line says nothing was recorded.
+  If that page has no confirmation message at all (the portal's markup may
+  have changed), the extension can't tell whether it saved: it records
+  nothing in IBP, doesn't carry the inmate over, and the status line says to
+  check the portal's shipment list.
 - **Recorded in IBP:** when the inmate came from a `TEX-…` package label
   (the carried-over inmate keeps it) and the shipment is saved, the
   extension tells the IBP server
@@ -127,7 +131,7 @@ them; the content script passes its own on with `runtime.sendMessage`.
   or a body it can't read) to a book, UPC or old-label lookup (a WARNING if
   Open Library covered for it), a book registration the server refused or
   failed (and a queued one dropped), a success message with no confirmation
-  number, a vendor list without Inside Book Project, Search Inmate staying
+  number, a submit's answer with no confirmation message, a vendor list without Inside Book Project, Search Inmate staying
   disabled with fields that should pass, and the shipment page missing its
   form fields. A shipment the portal didn't confirm is a WARNING; a failed
   UPC save (not shown) is one too.
@@ -234,6 +238,9 @@ own `/api` instead:
 - `/api/client-errors`: the extension's error reports, kept in memory (the
   last 200; `GET /api/_mock/client-errors` lists them, as the e2e test
   checks), reset with the demo.
+- Test hooks under `/api/_mock/` (reset with the demo) change the portal's
+  answers, e.g. `success-message` its wording after a submit and
+  `confirmation-id` the id of the element that holds it.
 
 ## Release
 

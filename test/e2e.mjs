@@ -398,6 +398,21 @@ await statusMatches(/^Same inmate: .* Not recorded in IBP for package TEX-034567
 assert.equal((await portalRegistrations()).length, recorded);
 assert.equal((await historyRows()).length, historyCount + 1);
 await mockMessage(null);
+// A portal whose confirmation message moved to another element: whether the
+// shipment was saved is unknown, so it isn't recorded in IBP, added to the
+// history or carried over, and the status says to check the portal.
+const mockConfirmationId = (id) => fetch(`http://localhost:${port}/api/_mock/confirmation-id`,
+  { method: "POST", body: JSON.stringify({ id }) });
+await mockConfirmationId("div_shipment_saved_message");
+await clear();
+await scan("TEX-3456789-4");
+await scan("9780451524935");
+await submitShown();
+await statusMatches(/^Couldn't tell whether the portal saved that shipment, so it wasn't recorded in IBP\. Check the portal's shipment list/);
+assert.equal((await portalRegistrations()).length, recorded);
+assert.equal((await historyRows()).length, historyCount + 1);
+assert.equal(await page.$eval("#tdcj", (e) => e.value), "");
+await mockConfirmationId(null);
 // If the portal's vendor list loses IBP, Vendor shows (unset) and a warning
 // in the panel says why. The mock's ?novendor=1 leaves IBP out.
 await page.goto(`http://localhost:${port}/BookPortal/protected/startShipmentEntry.action?novendor=1`);
@@ -418,6 +433,7 @@ const expectedErrors = [
   ["ERROR", "background.registration", "book registration failed: HTTP 503"],
   ["WARNING", "content", "portal didn't confirm the shipment"],
   ["ERROR", "content", "not recorded in IBP: the portal's message shows no confirmation number"],
+  ["ERROR", "content", "portal confirmation not found after submit"],
   ["ERROR", "content", "portal vendor list has no \"Inside Book Project\""],
 ];
 const clientErrors = async () => (await fetch(`http://localhost:${port}/api/_mock/client-errors`)).json();
@@ -439,6 +455,8 @@ assert.deepEqual(reports[1].data, { package: "TEX-03456789-4", status: 503,
   operation: "api.requests.portal-registrations.post", detail: "Service unavailable", queued: true,
   url: "/BookPortal/protected/startShipmentEntry.action" });
 assert.equal(reports[2].data.refused, true);
+assert.deepEqual(reports[4].data, { withPackage: true, redirected: true,
+  url: "/BookPortal/protected/startShipmentEntry.action" });
 assert.doesNotMatch(JSON.stringify(reports), /DOE|ROE|SMITH/);
 // Options: a saved server address (here the mock) is where the options
 // page's test lookup goes. Firefox asks for http://localhost:<port>/* even
