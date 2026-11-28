@@ -113,8 +113,10 @@ extension never submits.
 
 Books recorded at IBP's packing station (ibp-frontend `/packages`) are
 registered here in a batch, after packing and QC are done for the day. When
-the IBP server answers, the Add New Shipment page shows a purple panel:
-"IBP: N books not registered yet" and **Register books from IBP**.
+the IBP server answers, the Add New Shipment page shows a purple panel under
+the form (so scan mode's page still fits a laptop screen): "IBP: N books not
+registered yet" and **Register books from IBP**. During a batch it takes the
+scan box's place above the form.
 
 - The batch loads `GET /api/registration-queue` (every Texas book not
   registered yet) and, for each book, fills title, author, TDCJ #, vendor and

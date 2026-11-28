@@ -87,7 +87,7 @@
     <div id="ibp-batch-summary"></div>
   `;
   const form = el.title.closest("form");
-  form.parentNode.insertBefore(panel, form);
+  form.after(panel);
   const q = (id) => panel.querySelector(`#ibp-batch-${id}`);
   const headEl = q("head");
   const statusEl = q("status");
@@ -103,6 +103,16 @@
   function status(text, kind = "info") {
     statusEl.textContent = text;
     statusEl.dataset.kind = kind;
+  }
+
+  // Hide or show scan mode's panel (content.js). While it's hidden (a batch,
+  // its summary, or a batch open elsewhere) the batch panel takes its place
+  // above the form; otherwise (just the offer) it sits under the form, so
+  // scan mode's page still fits a laptop screen.
+  function hideScan(hidden) {
+    globalThis.IBPScan?.setHidden(hidden);
+    if (hidden) form.before(panel);
+    else form.after(panel);
   }
 
   function show(...names) {
@@ -293,7 +303,7 @@
     }
     state = null;
     summaryEl.replaceChildren();
-    globalThis.IBPScan?.setHidden(false);
+    hideScan(false);
     probe();
   }
 
@@ -317,7 +327,7 @@
     if (!(await save())) return; // another tab started one meanwhile
     panel.hidden = false;
     summaryEl.replaceChildren();
-    globalThis.IBPScan?.setHidden(true);
+    hideScan(true);
     advance();
   }
 
@@ -450,7 +460,7 @@
   // A batch from another tab or site: leave it alone, but let the volunteer
   // continue it here (same site) or discard it.
   function showForeign() {
-    globalThis.IBPScan?.setHidden(true);
+    hideScan(true);
     const sameSite = state.origin === location.origin;
     headEl.textContent = sameSite
       ? "A batch is open in another tab. Finish it there, or continue it in this tab."
@@ -480,14 +490,14 @@
     setBusy(false);
     if (!res?.ok) return refused(res);
     state = null;
-    globalThis.IBPScan?.setHidden(false);
+    hideScan(false);
     probe();
   });
 
   function refused(res) {
     state = res?.state ?? null;
     if (!state) {
-      globalThis.IBPScan?.setHidden(false);
+      hideScan(false);
       return probe();
     }
     showForeign();
@@ -496,7 +506,7 @@
   }
 
   async function resume() {
-    globalThis.IBPScan?.setHidden(true);
+    hideScan(true);
     panel.hidden = false;
     status("");
     if (!state.active) return renderSummary();
@@ -563,7 +573,7 @@
     summaryEl.replaceChildren();
     if (state) showForeign();
     else {
-      globalThis.IBPScan?.setHidden(false);
+      hideScan(false);
       probe();
     }
   }
