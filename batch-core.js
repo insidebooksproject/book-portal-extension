@@ -1,6 +1,12 @@
 // Pure helpers for batch registration. Loaded as a classic content script
 // (globals) and by Node's test runner (module.exports).
 
+// scan.js's confirmationNumber (a global in the content scripts, loaded
+// before this file; not loaded in the background script, which doesn't
+// read confirmation numbers).
+const readConfirmation = typeof confirmationNumber === "function" ? confirmationNumber // eslint-disable-line no-undef
+  : typeof require === "function" ? require("./scan.js").confirmationNumber : () => null;
+
 // A queue entry from ibp-backend's GET /registration-queue:
 // {code, item_id, revision, title, author, tdcj_number}.
 function batchKey(entry) {
@@ -73,7 +79,8 @@ function confirmationId(url, text) {
   } catch (_) {
     // not a URL
   }
-  return (text || "").match(/Confirmation #:\s*(\d+)/i)?.[1] || null;
+  // The real portal's numbers can hold letters (e.g. 8 hex characters).
+  return readConfirmation(text);
 }
 
 // Did this page load come from the Submit the batch let through? Only the

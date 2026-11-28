@@ -79,6 +79,8 @@ test("confirmation id from the redirect URL or the message", () => {
   const base = "https://bookportal.tdcj.texas.gov/BookPortal/protected/startShipmentEntry.action";
   assert.equal(confirmationId(`${base}?shipment.id=42`, ""), "42");
   assert.equal(confirmationId(base, "Submission successful.  Confirmation #: 17"), "17");
+  assert.equal(confirmationId(base, "Submission successful. Confirmation #: 1A2B3C4D"), "1A2B3C4D");
+  assert.equal(confirmationId(base, "Shipment NOT saved: Confirmation #: 17"), null);
   assert.equal(confirmationId(base, ""), null);
   assert.equal(confirmationId("not a url", undefined), null);
 });
