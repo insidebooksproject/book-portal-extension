@@ -36,6 +36,11 @@
           "version": "0.7.2",
           "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.7.2.xpi",
           "update_hash": "sha256:e130f49eed3c0259c6a75afdc3cdf89f5cb449d8d2f6acdd37378a04d487397f"
+        },
+        {
+          "version": "0.7.3",
+          "update_link": "https://insidebooksproject.github.io/book-portal-extension/firefox/ibp-book-portal-scanner-0.7.3.xpi",
+          "update_hash": "sha256:8a0845e783404dbd1397bc5d2e9787feb3582d79dcb2a11faa6030b28defc18f"
         }
       ]
     }
