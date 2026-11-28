@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, credentialKey, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
+const { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, redactLocation, credentialKey, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG } = require("../report.js");
 
 const size = (o) => Buffer.byteLength(JSON.stringify(o));
 
@@ -185,4 +185,14 @@ test("redactSecrets keeps stack frames whole around a secret", () => {
   assert.equal(redactSecrets("    at f (https://x/app.js?api_key=abc123:10:20)\nf@https://x/a.js?token=zz9:3:4"),
     "    at f (https://x/app.js?api_key=<secret>:10:20)\nf@https://x/a.js?token=<secret>:3:4");
   assert.equal(redactSecrets("GET https://hc-ping.com/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"), "GET https://hc-ping.com/<secret>");
+});
+
+test("redactSecrets replaces a value with numbers in it whole outside a stack frame", () => {
+  assert.equal(redactSecrets("lookup failed: token=example:123:456 later"), "lookup failed: token=<secret> later");
+  assert.equal(redactSecrets("password=abc:1"), "password=<secret>");
+  assert.equal(redactLocation("https://x/app.js?token=abc:9:8"), "https://x/app.js?token=<secret>:9:8");
+  const ev = buildReport({ msg: "token=example:123:456", data: { source: "https://x/a.js?token=abc:9:8", note: "token=example:123:456" } },
+    { version: "1" });
+  assert.equal(ev.msg, "token=<secret>");
+  assert.deepEqual(ev.data, { source: "https://x/a.js?token=<secret>:9:8", note: "token=<secret>" });
 });

@@ -16,7 +16,8 @@ const REPORT_MAX_DETAIL = 300;
 // report: an Authorization value, a Healthchecks ping URL's UUID,
 // key=/token:/password= values (a quoted one whole, escaped quotes and all,
 // also inside JSON text; the separator stays on one line, and a bare value
-// stops before a stack frame's :line:col), keys with a known prefix
+// is taken whole: only a stack frame keeps its :line:col, see
+// redactSecrets), keys with a known prefix
 // (Anthropic/OpenAI, GitHub, Google, Tailscale, EasyPost, Slack), and any
 // other long run of letters and digits mixed, except a UUID (the
 // moz-extension:// host in a stack).
@@ -24,7 +25,7 @@ const SECRET = "<secret>";
 const SECRET_PATTERNS = [
   [/\b(Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${SECRET}`],
   [/((?:hc-ping\.com|\/ping)\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, `$1${SECRET}`],
-  [/(?<![A-Za-z0-9])(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?|session[_-]?)?token|secret|password|passwd|passphrase|authorization|signature|cookie)([ \t]*(?:\\?["'])?[ \t]*[:=][ \t]*)(?:\\"(?:\\\\\\"|[^"\n])*?(?<!\\)\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s"'&,;)}\]#]+?(?=(?::\d+){1,2}(?=[\s)]|$)|[\s"'&,;)}\]#]|$))/gi,
+  [/(?<![A-Za-z0-9])(api[_-]?key|apikey|key|(?:access[_-]?|refresh[_-]?|session[_-]?)?token|secret|password|passwd|passphrase|authorization|signature|cookie)([ \t]*(?:\\?["'])?[ \t]*[:=][ \t]*)(?:\\"(?:\\\\\\"|[^"\n])*?(?<!\\)\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|[^\s"'&,;)}\]#]+)/gi,
     `$1$2${SECRET}`],
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|AIza[\w-]{30,}|tskey-[\w-]{10,}|EZ[AT]K\w{20,}|xox[abpr]-[\w-]{10,})/g,
     SECRET],
@@ -32,8 +33,30 @@ const SECRET_PATTERNS = [
     SECRET],
 ];
 
+function redactText(text) {
+  return SECRET_PATTERNS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
+}
+
+// A stack frame, Chrome's ("    at f (url:1:2)", "    at url:1:2") or
+// Firefox's ("f@url:1:2"): before the URL, the URL, its :line:col, after.
+const CHROME_FRAME = /^(\s*at\s(?:.*?\()?)(\S+?)(:\d+:\d+)(\)?\s*)$/;
+const FIREFOX_FRAME = /^([^@\s]*@)(\S+?)(:\d+:\d+)(\s*)$/;
+
+// Text with the secrets out. In a line that is a stack frame only its URL
+// is scrubbed, so the frame keeps its :line:col; anywhere else a value is
+// replaced whole (token=example:123:456 -> token=<secret>).
 function redactSecrets(text) {
-  return SECRET_PATTERNS.reduce((out, [pattern, to]) => out.replace(pattern, to), String(text));
+  return String(text).split("\n").map((line) => {
+    const frame = CHROME_FRAME.exec(line) ?? FIREFOX_FRAME.exec(line);
+    return frame ? `${frame[1]}${redactText(frame[2])}${frame[3]}${frame[4]}` : redactText(line);
+  }).join("\n");
+}
+
+// A "url:line:col" location (a data.source field): the URL scrubbed, the
+// numbers kept.
+function redactLocation(text) {
+  const m = /^(.*?)((?::\d+){1,2})$/s.exec(String(text));
+  return m ? `${redactSecrets(m[1])}${m[2]}` : redactSecrets(text);
 }
 
 // Whether a data field's name says it holds a credential: one of its words
@@ -74,8 +97,10 @@ function clip(text, max) {
   return `${s.slice(0, end)}…`;
 }
 
-// Text for a report: secrets out, cut to max, well-formed.
-const safeText = (text, max) => wellFormed(clip(redactSecrets(text), max));
+// Text for a report: secrets out, cut to max, well-formed. A location
+// (data.source) keeps its :line:col.
+const safeText = (text, max, location = false) =>
+  wellFormed(clip(location ? redactLocation(text) : redactSecrets(text), max));
 
 // data for a report: a value under a field named for a credential
 // (credentialKey) replaced whole, whatever its shape; every other string in
@@ -87,7 +112,8 @@ function safeData(value, depth = 0) {
   if (depth >= 4) return null;
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => safeData(v, depth + 1));
   return Object.fromEntries(Object.entries(value).slice(0, 50).map(([k, v]) =>
-    [wellFormed(clip(k, 64)), credentialKey(k) ? SECRET : safeData(v, depth + 1)]));
+    [wellFormed(clip(k, 64)), credentialKey(k) ? SECRET
+      : k === "source" && typeof v === "string" ? safeText(v, REPORT_MAX_DETAIL, true) : safeData(v, depth + 1)]));
 }
 
 // The stack of an error (or whatever was thrown), for `exc`: the error's
@@ -186,5 +212,5 @@ function reportingGuard(report) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, credentialKey, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG };
+  module.exports = { buildReport, reportLimiter, reportingGuard, pagePath, errorStack, redactSecrets, redactLocation, credentialKey, REPORT_APP, REPORT_MAX_BYTES, REPORT_MAX_DETAIL, REPORT_MAX_MSG };
 }
